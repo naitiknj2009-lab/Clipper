@@ -1,25 +1,124 @@
-# NJ Launcher 0.5.0
+# NJ Launcher 1.0.0
 
-**Status: 0.5.0 changes are not yet compiled or tested.**
+A lightweight, glass-style Android tablet launcher. Single Kotlin file, no
+libraries beyond the Kotlin standard library, no internet permission, no
+account, no ads or trackers. Built for the Lenovo Tab M10 (Android 10,
+API 29, ARM64, 3 GB RAM), portrait and landscape.
+
+**Status: 1.0.0 is not yet compiled or tested.** It has only been written and
+carefully re-read. The first real check is the GitHub Actions build below;
+device behaviour is unverified until it runs on the tablet. Nothing here is
+claimed working until CI compiles it and it is tried on the device.
 
 ## Build
-Push the contents of this folder (including `.github`) to the root of a GitHub repository.
-Open Actions > Build APK and download the `NJLauncher-APKs` artifact.
-Locally: JDK 17, Android SDK 34, Gradle 8.7, then `gradle assembleDebug`.
+
+Push the contents of this folder (including `.github`) to the root of a
+GitHub repository, then open **Actions > Build APK** and download the
+`NJLauncher-APKs` artifact (debug and release APKs; the release build is
+debug-signed so it installs — use your own key before distributing it).
+
+Locally: JDK 17, Android SDK 34, Gradle 8.7, then `gradle assembleDebug`
+(or `assembleRelease`). `compileSdk` is 34; `minSdk`/`targetSdk` stay 29,
+and no API above 29 is used without a version guard.
 
 ## Install
-Copy the APK to the tablet, allow installs from that source, open it, then press Home and choose NJ Launcher
-(or Controls > Default home app). Each CI run uses a new debug key: uninstall the old build before updating.
+
+Copy the APK to the tablet, allow installs from that source, open it, then
+press Home and choose **NJ Launcher** (or Controls > Library, widgets and
+more > Default home app). Each CI run uses a new debug signing key, so
+uninstall the old build before installing a newer one. Layout and settings
+persist across restarts (SharedPreferences, local only).
 
 ## Included
-Home registration, app detection, launching, search, drag to reorder, dock (drag onto it, up to 8),
-long-press and release for the menu, folders, widgets, icon size, labels, wallpaper dimming, swipeable pages, light/dark/automatic theme, accent colors, backup export and import (widgets not included), app library with categories and recents, recent searches, control panel with volume, brightness and rotation, dock size, position and labels, reduced motion, hide, settings shortcuts, saved layout, portrait/landscape.
+
+- **Home screen:** installed-app detection, launching with a scale-up
+  animation, swipeable pages with page indicators (can be turned off),
+  drag to reorder, long-press-and-release menu, folders (create, rename,
+  delete, take apps out, 4-icon glass preview), hide apps, saved layout.
+- **Edit mode:** long-press the clock or the page dots, or use
+  More/Settings/Controls > Edit home screen. Icons jiggle (unless reduced
+  motion or battery mode), tapping an icon opens its menu instead of
+  launching, and a **Done editing** button exits. The app menu also has
+  **Move to previous/next page** when there is more than one page.
+- **Dock:** floating glass dock, drag apps onto it (up to 8), drag within it
+  to reorder, optional labels, size and top/bottom position, press
+  magnification (can be turned off), and an option to append up to 3
+  recently opened apps that are not already docked.
+- **Liquid Glass look:** translucent glass surfaces with an accent border
+  over your wallpaper, wallpaper dimming, light/dark/automatic theme,
+  accent colors, and **glass intensity** (low/medium/high) that refreshes
+  live. This is translucent layering, not real-time blur (see below).
+- **Grid:** automatic columns, or fixed 4/5/6/7/8; icon size; labels on/off.
+- **Animation:** page-transition speed (fast/normal/slow) and style
+  (slide/fade/none), reduced-motion switch, animated dialogs and folders.
+- **Performance modes:** balanced; **battery** (page and app-open animation
+  off, glass forced to low alpha); **memory** (icon cache cleared when the
+  launcher leaves the foreground, dock magnification off). No background
+  services, no continuous animations outside edit mode.
+- **Control panel:** media volume slider; brightness and auto-rotate when
+  write-settings access is granted (otherwise a button opens the system
+  grant screen); shortcuts to Wi-Fi, Bluetooth, airplane mode and display
+  settings (Android does not let a launcher toggle these directly, so the
+  real system screens open); launcher light/dark; Android settings; edit
+  home screen; library/widgets/more.
+- **App Library:** all apps A–Z, categories, recently installed, recently
+  opened here, recent searches with clear-history.
+- **Search:** instant app search; matching settings shortcuts (Wi-Fi,
+  Bluetooth, airplane mode, display, wallpaper, default home app, Android
+  settings, App Library, launcher settings, Controls) appear after apps.
+  **Contacts in search is opt-in** (off by default): turning it on asks for
+  the contacts permission; if granted, queries of 2+ characters also show up
+  to 8 matching contacts, and tapping one opens the dialer with the number.
+  The lookup is a small synchronous query capped at 8 rows. Denying the
+  permission keeps the feature off.
+- **Widgets:** add via the system widget picker, configure, resize
+  (wider/narrower/taller/shorter), move left, remove — through the official
+  AppWidget APIs.
+- **Settings & backup:** everything above, choose wallpaper, export/import
+  backup as JSON (layout, dock, folders, hidden apps and all settings;
+  widgets are not included), reset layout only, or reset **all** launcher
+  settings (with confirmation). Hidden apps can be unhidden one by one or
+  all at once (More > Hidden apps).
 
 ## Not yet built
-Dragging between pages, contacts search, custom animations, performance modes, real blur.
+
+- Real-time background blur: Android 10 has no public blur-behind API for
+  launchers, so glass is translucent layering over the wallpaper instead.
+- Dragging an app to another page by holding it at the screen edge — use
+  the app menu's Move to previous/next page instead.
+- Drag-to-place/resize widgets on the grid — widgets sit in a row above the
+  grid and are sized from the Manage widgets menu.
+- Dragging folders into the dock (folders stay on the home screen).
 
 ## Compatibility
-minSdk/targetSdk 29, no native code (ARM64 fine), no libraries beyond Kotlin, no internet permission. Unverified on device.
+
+`minSdk`/`targetSdk` 29 (Android 10), no native code (ARM64 fine), no
+dependencies beyond Kotlin, works offline, no root, no Google services, no
+account. Permissions: request-delete-packages (uninstall menu), write
+settings (brightness/rotation, only after you grant it), and read-contacts
+(only asked if you turn on contacts search). Unverified on device.
 
 ## Test on the tablet
-Set as Home; open apps; reorder and dock, then reboot; folders; add, configure, resize and remove a widget; rotate; install and uninstall an app.
+
+1. Install, set NJ Launcher as Home, reboot — home screen, dock and layout
+   should come back.
+2. Open apps from grid and dock; swipe between pages (try slide, fade and
+   none, and each animation speed); rotate portrait/landscape.
+3. Reorder by dragging; dock and undock apps; create/rename/delete a
+   folder; hide an app, then unhide just that one (More > Hidden apps).
+4. Edit mode: long-press the clock — icons jiggle, tap opens the menu,
+   Done editing exits. Move an app to the next/previous page from its menu.
+5. Grid columns 4–8 and back to automatic; glass low/medium/high (search
+   bar, dock and clock should update immediately); page indicators off/on.
+6. Dock magnification on/off; recent apps in dock on (open a few apps
+   first); performance battery (no page animation, fainter glass) and
+   memory (no magnification) modes.
+7. Search an app; search "wifi" and "settings" for shortcuts; turn on
+   Contacts in search, allow the permission, search a contact name and tap
+   it (dialer should open); also try denying the permission.
+8. Controls: volume, brightness (grant access when asked), rotation,
+   Android settings and Edit home screen buttons.
+9. Add, configure, resize and remove a widget; install and uninstall an
+   app and check the grid updates.
+10. Export a backup, change some settings, import it back; finally try
+    Reset all launcher settings and confirm defaults return.
