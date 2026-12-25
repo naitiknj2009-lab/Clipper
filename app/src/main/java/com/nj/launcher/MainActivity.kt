@@ -34,6 +34,7 @@ class MainActivity : Activity() {
     private val host by lazy { AppWidgetHost(this, 1) }
     private val widgets by lazy { AppWidgetManager.getInstance(this) }
 
+    private lateinit var dockBox: HorizontalScrollView
     private var page = 0
     private var pages = 1
     private lateinit var dots: TextView
@@ -51,7 +52,7 @@ class MainActivity : Activity() {
                 page = next
                 swiped = true
                 render()
-                grid.translationX = if (vx < 0) dp(80).toFloat() else -dp(80).toFloat()
+                grid.translationX = if (prefs.getBoolean("still", false)) 0f else if (vx < 0) dp(80).toFloat() else -dp(80).toFloat()
                 grid.animate().translationX(0f).setDuration(180).start()
                 return true
             }
@@ -140,7 +141,8 @@ class MainActivity : Activity() {
                 true
             }
         }
-        root.addView(HorizontalScrollView(this).apply { addView(dock) }, LinearLayout.LayoutParams(-2, -2))
+        dockBox = HorizontalScrollView(this).apply { addView(dock) }
+        root.addView(dockBox, LinearLayout.LayoutParams(-2, -2))
         setContentView(root)
 
         registerReceiver(packages, IntentFilter().apply {
@@ -203,7 +205,7 @@ class MainActivity : Activity() {
         adapter.notifyDataSetChanged()
         dock.removeAllViews()
         read("dock").filter { it !in hidden }.forEach { id ->
-            apps.find { it.id == id }?.let { dock.addView(cell(it, true), LinearLayout.LayoutParams(dp(iconSize() + 32), -2)) }
+            apps.find { it.id == id }?.let { dock.addView(cell(it, true), LinearLayout.LayoutParams(dp(dockSize() + 32), -2)) }
         }
     }
 
@@ -211,8 +213,8 @@ class MainActivity : Activity() {
         orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
         setPadding(dp(8), dp(10), dp(8), dp(10))
         contentDescription = app.name
-        addView(ImageView(context).apply { setImageDrawable(iconFor(app.id)) }, LinearLayout.LayoutParams(dp(iconSize()), dp(iconSize())))
-        if (!inDock && prefs.getBoolean("labels", true)) addView(TextView(context).apply {
+        addView(ImageView(context).apply { setImageDrawable(iconFor(app.id)) }, LinearLayout.LayoutParams(dp(if (inDock) dockSize() else iconSize()), dp(if (inDock) dockSize() else iconSize())))
+        if (prefs.getBoolean(if (inDock) "dockLabels" else "labels", !inDock)) addView(TextView(context).apply {
             text = app.name; setSingleLine(); gravity = Gravity.CENTER
             setTextColor(fg()); setShadowLayer(4f, 0f, 1f, if (light()) Color.WHITE else Color.BLACK)
         })
@@ -251,10 +253,13 @@ class MainActivity : Activity() {
 
     private fun launch(app: App, v: View) {
         if (app.id.startsWith("folder:")) return openFolder(app.name)
+        val query = search.text.toString().trim()
+        if (query.isNotEmpty()) save("searches", (listOf(query) + (read("searches") - query)).take(8))
+        save("recent", (listOf(app.id) + (read("recent") - app.id)).take(12))
         val i = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
             .setComponent(ComponentName.unflattenFromString(app.id))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
-        open(i, ActivityOptions.makeScaleUpAnimation(v, 0, 0, v.width, v.height).toBundle())
+        open(i, if (prefs.getBoolean("still", false)) null else ActivityOptions.makeScaleUpAnimation(v, 0, 0, v.width, v.height).toBundle())
     }
 
     private fun open(i: Intent, options: Bundle? = null) {
@@ -283,9 +288,9 @@ class MainActivity : Activity() {
         ))
     }
 
-    private fun controls() {
+    private fun more() {
         fun go(action: String): () -> Unit = { open(Intent(action)) }
-        choose("Controls", listOf(
+        choose("More", listOf(
             "Wi-Fi" to go(Settings.ACTION_WIFI_SETTINGS),
             "Bluetooth" to go(Settings.ACTION_BLUETOOTH_SETTINGS),
             "Airplane mode" to go(Settings.ACTION_AIRPLANE_MODE_SETTINGS),
@@ -297,6 +302,7 @@ class MainActivity : Activity() {
             "Wallpaper" to { open(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Wallpaper")) },
             "Default home app" to go(Settings.ACTION_HOME_SETTINGS),
             "Android settings" to go(Settings.ACTION_SETTINGS),
+            "App Library" to { library() },
             "Add widget" to { addWidget() },
             "Manage widgets" to { manageWidgets() },
             "Launcher settings" to { settings() },
@@ -376,6 +382,8 @@ class MainActivity : Activity() {
         val c = if (light()) 255 else 0
         root.setBackgroundColor(Color.argb(prefs.getInt("dim", 50), c, c, c))
         grid.columnWidth = dp(iconSize() + 52)
+        root.removeView(dockBox)
+        root.addView(dockBox, if (prefs.getBoolean("dockTop", false)) 1 else root.childCount, LinearLayout.LayoutParams(-2, -2))
         render()
     }
 
@@ -394,6 +402,12 @@ class MainActivity : Activity() {
             "Theme: light" to { theme(1) },
             "Theme: dark" to { theme(2) },
             "Next accent color" to { prefs.edit().putInt("accent", (prefs.getInt("accent", 0) + 1) % 4).apply(); recreate() },
+            "Small dock" to { setting("dockIcon", 48) },
+            "Medium dock" to { setting("dockIcon", 60) },
+            "Large dock" to { setting("dockIcon", 76) },
+            "Move dock to top or bottom" to { flip("dockTop", false) },
+            "Show or hide dock labels" to { flip("dockLabels", false) },
+            "Reduced motion on or off" to { flip("still", false) },
             "Export backup" to { document(Intent.ACTION_CREATE_DOCUMENT, 3) },
             "Import backup" to { document(Intent.ACTION_OPEN_DOCUMENT, 4) },
             "Reset app order, dock and folders" to {
@@ -478,24 +492,127 @@ class MainActivity : Activity() {
 
     private fun backup(uri: Uri, export: Boolean) {
         val texts = listOf("order", "dock", "hidden", "folders")
-        val numbers = listOf("icon", "dim", "theme", "accent")
+        val numbers = listOf("icon", "dim", "theme", "accent", "dockIcon")
+        val flags = listOf("labels", "dockTop", "dockLabels", "still")
         try {
             if (export) {
                 val json = JSONObject()
-                (texts + numbers + "labels").forEach { key -> prefs.all[key]?.let { json.put(key, it) } }
+                (texts + numbers + flags).forEach { key -> prefs.all[key]?.let { json.put(key, it) } }
                 contentResolver.openOutputStream(uri, "wt")!!.use { it.write(json.toString().toByteArray()) }
                 toast("Backup saved")
             } else {
                 val json = JSONObject(contentResolver.openInputStream(uri)!!.bufferedReader().use { it.readText() })
-                require(json.length() > 0 && json.keys().asSequence().all { it in texts || it in numbers || it == "labels" })
+                require(json.length() > 0 && json.keys().asSequence().all { it in texts || it in numbers || it in flags })
                 if (json.has("folders")) JSONObject(json.getString("folders"))
                 val edit = prefs.edit()
                 texts.forEach { if (json.has(it)) edit.putString(it, json.getString(it)) }
                 numbers.forEach { if (json.has(it)) edit.putInt(it, json.getInt(it)) }
-                if (json.has("labels")) edit.putBoolean("labels", json.getBoolean("labels"))
+                flags.forEach { if (json.has(it)) edit.putBoolean(it, json.getBoolean(it)) }
                 edit.apply()
                 recreate()
             }
         } catch (e: Exception) { toast("Backup failed: not a valid file or no access") }
+    }
+
+    private fun library() {
+        val hidden = read("hidden").toSet()
+        val visible = apps.filter { it.id !in hidden }
+        fun info(app: App) = try {
+            packageManager.getPackageInfo(ComponentName.unflattenFromString(app.id)!!.packageName, 0)
+        } catch (e: Exception) { null }
+        fun show(title: String, list: List<App>): () -> Unit = {
+            if (list.isEmpty()) toast("Nothing here yet")
+            else choose(title, list.map { a -> a.name to { launch(a, root) } })
+        }
+        val groups = visible.groupBy { app ->
+            when (info(app)?.applicationInfo?.category) {
+                0 -> "Games"
+                1, 2, 3 -> "Media"
+                4 -> "Social"
+                5 -> "News"
+                6 -> "Maps"
+                7 -> "Productivity"
+                else -> "Other"
+            }
+        }
+        choose("App Library", listOf(
+            "All apps A to Z" to show("All apps", visible),
+            "Recently installed" to show("Recently installed",
+                visible.sortedByDescending { info(it)?.firstInstallTime ?: 0L }.take(12)),
+            "Recently opened here" to show("Recently opened",
+                read("recent").mapNotNull { id -> visible.find { it.id == id } }),
+            "Recent searches" to {
+                val past = read("searches")
+                if (past.isEmpty()) toast("No recent searches")
+                else choose("Recent searches", past.map { q -> q to { search.setText(q) } } +
+                    listOf<Pair<String, () -> Unit>>("Clear search history" to { save("searches", emptyList()) }))
+            }
+        ) + groups.toSortedMap().map { (name, list) -> "$name (${list.size})" to show(name, list) })
+    }
+
+    private fun dockSize() = prefs.getInt("dockIcon", 60)
+
+    private fun flip(key: String, default: Boolean) {
+        prefs.edit().putBoolean(key, !prefs.getBoolean(key, default)).apply(); applySettings()
+    }
+
+    private fun slider(max: Int, value: Int, changed: (Int) -> Unit) = SeekBar(this).apply {
+        this.max = max
+        progress = value
+        setPadding(dp(16), dp(8), dp(16), dp(16))
+        setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(bar: SeekBar, p: Int, fromUser: Boolean) { if (fromUser) changed(p) }
+            override fun onStartTrackingTouch(bar: SeekBar) {}
+            override fun onStopTrackingTouch(bar: SeekBar) {}
+        })
+    }
+
+    private fun controls() {
+        val dialog = Dialog(this)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(20), dp(20), dp(20))
+            background = GradientDrawable().apply {
+                setColor(0xE6202434.toInt()); cornerRadius = dp(28).toFloat(); setStroke(dp(1), 0x66FFFFFF)
+            }
+        }
+        fun label(t: String) = panel.addView(TextView(this).apply { text = t; setTextColor(Color.WHITE) })
+        fun button(t: String, action: () -> Unit) = panel.addView(Button(this).apply {
+            text = t; setOnClickListener { dialog.dismiss(); action() }
+        })
+        val audio = getSystemService(AUDIO_SERVICE) as AudioManager
+        label("Media volume")
+        panel.addView(slider(audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC), audio.getStreamVolume(AudioManager.STREAM_MUSIC)) {
+            audio.setStreamVolume(AudioManager.STREAM_MUSIC, it, 0)
+        })
+        if (Settings.System.canWrite(this)) {
+            label("Brightness")
+            panel.addView(slider(254, Settings.System.getInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128) - 1) {
+                Settings.System.putInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE,
+                    Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL)
+                Settings.System.putInt(contentResolver, Settings.System.SCREEN_BRIGHTNESS, it + 1)
+            })
+            val auto = Settings.System.getInt(contentResolver, Settings.System.ACCELEROMETER_ROTATION, 0) == 1
+            button(if (auto) "Lock screen rotation" else "Turn on auto-rotate") {
+                Settings.System.putInt(contentResolver, Settings.System.ACCELEROMETER_ROTATION, if (auto) 0 else 1)
+            }
+        } else button("Allow brightness and rotation control") {
+            open(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:$packageName")))
+        }
+        listOf("Wi-Fi settings" to Settings.ACTION_WIFI_SETTINGS,
+            "Bluetooth settings" to Settings.ACTION_BLUETOOTH_SETTINGS,
+            "Airplane mode settings" to Settings.ACTION_AIRPLANE_MODE_SETTINGS,
+            "System display and dark mode" to Settings.ACTION_DISPLAY_SETTINGS
+        ).forEach { (name, action) -> button(name) { open(Intent(action)) } }
+        button("Launcher light or dark") { theme(if (light()) 2 else 1) }
+        button("Library, widgets and more") { more() }
+        dialog.setContentView(ScrollView(this).apply { addView(panel) })
+        dialog.window?.apply {
+            setBackgroundDrawableResource(android.R.color.transparent)
+            setGravity(Gravity.TOP or Gravity.END)
+        }
+        dialog.show()
+        dialog.window?.setLayout(dp(360), ViewGroup.LayoutParams.WRAP_CONTENT)
     }
 }
