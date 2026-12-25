@@ -31,7 +31,7 @@ def find(root, text=None, desc=None, pattern=None):
         return None
     for node in root.iter("node"):
         t, d = node.get("text", ""), node.get("content-desc", "")
-        if text and t == text or desc and d == desc or pattern and re.fullmatch(pattern, t):
+        if text and t.lower() == text.lower() or desc and d == desc or pattern and re.fullmatch(pattern, t):
             m = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", node.get("bounds", ""))
             if m:
                 x1, y1, x2, y2 = map(int, m.groups())
