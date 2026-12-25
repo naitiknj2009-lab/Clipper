@@ -10,38 +10,20 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: "8.7" }
       - run: gradle assembleDebug
-      - name: Run on Android 10 emulator
+      - name: UI test on Android 10 emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 29
           arch: x86_64
           profile: Nexus 9
           disable-animations: true
-          script: |
-            adb install -r app/build/outputs/apk/debug/app-debug.apk
-            adb shell cmd package set-home-activity com.nj.launcher/.MainActivity || true
-            adb shell am start -n com.nj.launcher/.MainActivity
-            sleep 8
-            adb shell pidof com.nj.launcher
-            adb shell dumpsys window windows | grep -i mCurrentFocus || true
-            adb exec-out screencap -p > home-portrait.png
-            adb shell settings put system accelerometer_rotation 0
-            adb shell settings put system user_rotation 1
-            sleep 3
-            adb exec-out screencap -p > home-landscape.png
-            adb shell input keyevent 3
-            sleep 3
-            adb shell pidof com.nj.launcher
-            adb exec-out screencap -p > home-after-home-key.png
-            adb logcat -d > logcat.txt
-            if grep -A5 "FATAL EXCEPTION" logcat.txt | grep -q "com.nj.launcher"; then echo "CRASH FOUND"; grep -A15 "FATAL EXCEPTION" logcat.txt; exit 1; fi
-            echo "EMULATOR TEST PASSED: installed, launched, survived rotation and HOME key, no crash"
+          script: python3 .github/scripts/ui_test.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: emulator-screenshots
+          name: emulator-ui-test
           path: |
-            home-portrait.png
-            home-landscape.png
-            home-after-home-key.png
+            *.png
+            nj-test.mp4
+            issues.txt
             logcat.txt
