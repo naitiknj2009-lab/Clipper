@@ -1,6 +1,6 @@
-# NJ Launcher 0.3.0
+# NJ Launcher 0.5.0
 
-**Status: not yet compiled or tested.**
+**Status: 0.5.0 changes are not yet compiled or tested.**
 
 ## Build
 Push the contents of this folder (including `.github`) to the root of a GitHub repository.
@@ -13,10 +13,10 @@ Copy the APK to the tablet, allow installs from that source, open it, then press
 
 ## Included
 Home registration, app detection, launching, search, drag to reorder, dock (drag onto it, up to 8),
-long-press and release for the menu, folders, widgets, icon size, labels, wallpaper dimming, swipeable pages, light/dark/automatic theme, accent colors, backup export and import (widgets not included), hide, settings shortcuts, saved layout, portrait/landscape.
+long-press and release for the menu, folders, widgets, icon size, labels, wallpaper dimming, swipeable pages, light/dark/automatic theme, accent colors, backup export and import (widgets not included), app library with categories and recents, recent searches, control panel with volume, brightness and rotation, dock size, position and labels, reduced motion, hide, settings shortcuts, saved layout, portrait/landscape.
 
 ## Not yet built
-App categories and recents, dragging between pages, recent searches, contacts search, custom animations, performance modes, real blur.
+Dragging between pages, contacts search, custom animations, performance modes, real blur.
 
 ## Compatibility
 minSdk/targetSdk 29, no native code (ARM64 fine), no libraries beyond Kotlin, no internet permission. Unverified on device.
