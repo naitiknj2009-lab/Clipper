@@ -6,8 +6,8 @@ android {
         applicationId = "com.nj.launcher"
         minSdk = 29
         targetSdk = 29
-        versionCode = 3
-        versionName = "0.3.0"
+        versionCode = 5
+        versionName = "0.5.0"
     }
     buildTypes {
         // Debug-signed so it installs; use your own key before distributing.
