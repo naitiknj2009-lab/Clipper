@@ -13,6 +13,7 @@ import android.graphics.drawable.GradientDrawable
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Bundle
+import android.provider.ContactsContract
 import android.provider.Settings
 import android.text.Editable
 import android.text.TextWatcher
@@ -35,6 +36,11 @@ class MainActivity : Activity() {
     private val widgets by lazy { AppWidgetManager.getInstance(this) }
 
     private lateinit var dockBox: HorizontalScrollView
+    private lateinit var clock: TextClock
+    private lateinit var controlsBtn: Button
+    private lateinit var doneBtn: Button
+    private var editing = false
+    private var lastPerPage = 1
     private var page = 0
     private var pages = 1
     private lateinit var dots: TextView
@@ -52,8 +58,18 @@ class MainActivity : Activity() {
                 page = next
                 swiped = true
                 render()
-                grid.translationX = if (prefs.getBoolean("still", false)) 0f else if (vx < 0) dp(80).toFloat() else -dp(80).toFloat()
-                grid.animate().translationX(0f).setDuration(180).start()
+                grid.translationX = 0f
+                grid.alpha = 1f
+                if (!noAnim()) when (prefs.getInt("trans", 0).coerceIn(0, 2)) {
+                    0 -> {
+                        grid.translationX = if (vx < 0) dp(80).toFloat() else -dp(80).toFloat()
+                        grid.animate().translationX(0f).setDuration(animMs()).start()
+                    }
+                    1 -> {
+                        grid.alpha = 0f
+                        grid.animate().alpha(1f).setDuration(animMs()).start()
+                    }
+                }
                 return true
             }
         })
@@ -88,8 +104,30 @@ class MainActivity : Activity() {
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
+    private fun perf() = prefs.getInt("perf", 0).coerceIn(0, 2)
+
+    // Reduced motion, or battery performance mode, disables page/app-open animation.
+    private fun noAnim() = prefs.getBoolean("still", false) || perf() == 1
+
+    // Battery mode also forces the lowest glass alpha.
+    private fun effectiveGlass() = if (perf() == 1) 0 else prefs.getInt("glass", 1).coerceIn(0, 2)
+
+    private fun animMs() = when (prefs.getInt("anim", 1).coerceIn(0, 2)) {
+        0 -> 120L
+        2 -> 320L
+        else -> 180L
+    }
+
     private fun glass() = GradientDrawable().apply {
-        setColor(if (light()) 0x99FFFFFF.toInt() else 0x40FFFFFF); cornerRadius = dp(28).toFloat(); setStroke(dp(1), accents[prefs.getInt("accent", 0).coerceIn(0, 3)])
+        val alpha = if (light()) intArrayOf(0x66, 0x99, 0xCC)[effectiveGlass()]
+            else intArrayOf(0x26, 0x40, 0x66)[effectiveGlass()]
+        setColor(Color.argb(alpha, 255, 255, 255)); cornerRadius = dp(28).toFloat(); setStroke(dp(1), accents[prefs.getInt("accent", 0).coerceIn(0, 3)])
+    }
+
+    private fun editMode(on: Boolean) {
+        editing = on
+        doneBtn.visibility = if (on) View.VISIBLE else View.GONE
+        render()
     }
 
     override fun onCreate(state: Bundle?) {
@@ -100,7 +138,11 @@ class MainActivity : Activity() {
             fitsSystemWindows = true
             setPadding(dp(16), dp(8), dp(16), dp(12))
         }
-        root.addView(TextClock(this).apply { textSize = 32f; setTextColor(fg()); gravity = Gravity.CENTER })
+        clock = TextClock(this).apply {
+            textSize = 32f; setTextColor(fg()); gravity = Gravity.CENTER
+            setOnLongClickListener { editMode(true); true }
+        }
+        root.addView(clock)
 
         search = EditText(this).apply {
             hint = "Search apps"; setSingleLine(); background = glass()
@@ -114,7 +156,8 @@ class MainActivity : Activity() {
         }
         val top = LinearLayout(this)
         top.addView(search, LinearLayout.LayoutParams(0, -2, 1f))
-        top.addView(Button(this).apply { text = "Controls"; background = glass(); setTextColor(fg()); setOnClickListener { controls() } })
+        controlsBtn = Button(this).apply { text = "Controls"; background = glass(); setTextColor(fg()); setOnClickListener { controls() } }
+        top.addView(controlsBtn)
         root.addView(top, LinearLayout.LayoutParams(-1, -2))
 
         widgetRow = LinearLayout(this)
@@ -126,7 +169,16 @@ class MainActivity : Activity() {
         }
         root.addView(grid, LinearLayout.LayoutParams(-1, 0, 1f))
 
-        dots = TextView(this).apply { gravity = Gravity.CENTER; setTextColor(fg()) }
+        doneBtn = Button(this).apply {
+            text = "Done editing"; background = glass(); setTextColor(fg())
+            visibility = View.GONE
+            setOnClickListener { editMode(false) }
+        }
+        root.addView(doneBtn, LinearLayout.LayoutParams(-2, -2))
+        dots = TextView(this).apply {
+            gravity = Gravity.CENTER; setTextColor(fg())
+            setOnLongClickListener { editMode(true); true }
+        }
         root.addView(dots, LinearLayout.LayoutParams(-1, -2))
         grid.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob ->
             if (r - l != or - ol || b - t != ob - ot) grid.post { render() }
@@ -156,8 +208,23 @@ class MainActivity : Activity() {
         load()
     }
 
-    override fun onStart() { super.onStart(); host.startListening() }
-    override fun onStop() { host.stopListening(); super.onStop() }
+    override fun onStart() {
+        super.onStart(); host.startListening()
+        if (apps.isNotEmpty() && icons.isEmpty()) load()
+    }
+    override fun onStop() {
+        if (perf() == 2) icons.clear()
+        host.stopListening(); super.onStop()
+    }
+
+    override fun onRequestPermissionsResult(request: Int, permissions: Array<out String>, results: IntArray) {
+        super.onRequestPermissionsResult(request, permissions, results)
+        if (request != 5) return
+        val granted = results.isNotEmpty() &&
+            results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED
+        prefs.edit().putBoolean("contacts", granted).apply()
+        if (granted) render() else toast("Contacts permission denied")
+    }
 
     override fun onDestroy() { unregisterReceiver(packages); super.onDestroy() }
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); page = 0; search.text.clear(); render() }
@@ -175,7 +242,10 @@ class MainActivity : Activity() {
                     if (id !in known) fresh[id] = it.loadIcon(packageManager)
                     App(id, it.loadLabel(packageManager).toString())
                 }.sortedBy { it.name.lowercase() }
-            runOnUiThread { icons.putAll(fresh); apps = list; render() }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                icons.putAll(fresh); apps = list; render()
+            }
         }.start()
     }
 
@@ -187,26 +257,94 @@ class MainActivity : Activity() {
         return list.sortedBy { order[it.id] ?: Int.MAX_VALUE }
     }
 
-    private fun render() {
+    // Exactly the tiles render() slices into pages when not searching.
+    // moveToPage() uses this too, so the two can never disagree.
+    private fun homeTiles(): List<App> {
         val hidden = read("hidden").toSet()
-        val q = search.text.toString().trim()
         val folders = folders()
         val inFolder = folders.values.flatten().toSet()
         val tiles = folders.keys.map { App("folder:$it", it) }
-        val all = if (q.isEmpty()) ordered(tiles + apps.filter { it.id !in inFolder && it.id !in hidden })
-            else apps.sortedBy { it.name.lowercase() }.filter { it.id !in hidden && it.name.contains(q, ignoreCase = true) }
-        val columns = maxOf(1, grid.width / dp(iconSize() + 52))
+        return ordered(tiles + apps.filter { it.id !in inFolder && it.id !in hidden })
+    }
+
+    private fun settingTiles(q: String): List<App> = listOf(
+        "wifi" to "Wi-Fi", "bluetooth" to "Bluetooth", "airplane" to "Airplane mode",
+        "display" to "Display", "wallpaper" to "Wallpaper", "home" to "Default home app",
+        "android" to "Android settings", "library" to "App Library",
+        "launcher" to "Launcher settings", "controls" to "Controls"
+    ).filter { it.second.contains(q, ignoreCase = true) }.map { App("setting:" + it.first, it.second) }
+
+    // Opt-in only: needs the setting on AND the permission granted, checked every search.
+    // Synchronous query, capped at 8 rows, only for queries of 2+ characters.
+    private fun contactTiles(q: String): List<App> {
+        if (q.length < 2 || !prefs.getBoolean("contacts", false)) return emptyList()
+        if (checkSelfPermission(android.Manifest.permission.READ_CONTACTS) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED) return emptyList()
+        val found = mutableListOf<App>()
+        try {
+            val uri = ContactsContract.CommonDataKinds.Phone.CONTENT_URI.buildUpon()
+                .appendQueryParameter("limit", "8").build()
+            contentResolver.query(uri,
+                arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                    ContactsContract.CommonDataKinds.Phone.NUMBER),
+                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " LIKE ?",
+                arrayOf("%$q%"),
+                ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " ASC")?.use { cursor ->
+                while (cursor.moveToNext()) {
+                    val name = cursor.getString(0) ?: "Contact"
+                    val number = cursor.getString(1) ?: continue
+                    found.add(App("contact:$number", name))
+                }
+            }
+        } catch (e: Exception) { return emptyList() }
+        return found
+    }
+
+    private fun render() {
+        val hidden = read("hidden").toSet()
+        val q = search.text.toString().trim()
+        val all = if (q.isEmpty()) homeTiles()
+            else apps.sortedBy { it.name.lowercase() }
+                .filter { it.id !in hidden && it.name.contains(q, ignoreCase = true) } +
+                contactTiles(q) + settingTiles(q)
+        val cols = prefs.getInt("cols", 0).coerceIn(0, 12)
+        val columns = if (cols > 0) cols else maxOf(1, grid.width / dp(iconSize() + 52))
         val rows = maxOf(1, grid.height / dp(iconSize() + 52))
         val perPage = if (grid.height == 0) maxOf(1, all.size) else columns * rows
+        lastPerPage = perPage
         pages = maxOf(1, (all.size + perPage - 1) / perPage)
         page = page.coerceIn(0, pages - 1)
         shown = all.drop(page * perPage).take(perPage)
-        dots.text = if (pages < 2) "" else (0 until pages).joinToString(" ") { if (it == page) "●" else "○" }
+        dots.text = if (q.isNotEmpty() || !prefs.getBoolean("dots", true) || pages < 2) ""
+            else (0 until pages).joinToString(" ") { if (it == page) "●" else "○" }
         adapter.notifyDataSetChanged()
         dock.removeAllViews()
-        read("dock").filter { it !in hidden }.forEach { id ->
+        val dockIds = read("dock").filter { it !in hidden }.toMutableList()
+        if (prefs.getBoolean("dockRecent", false)) {
+            read("recent").filter { it !in dockIds && it !in hidden && apps.any { a -> a.id == it } }
+                .take(3).forEach { dockIds.add(it) }
+        }
+        dockIds.forEach { id ->
             apps.find { it.id == id }?.let { dock.addView(cell(it, true), LinearLayout.LayoutParams(dp(dockSize() + 32), -2)) }
         }
+    }
+
+    private fun moveToPage(app: App, delta: Int) {
+        val tiles = homeTiles().map { it.id }.toMutableList()
+        val from = tiles.indexOf(app.id)
+        if (from < 0 || lastPerPage < 1) return
+        val target = (page + delta).coerceIn(0, pages - 1)
+        if (target == page) return
+        tiles.removeAt(from)
+        // Previous page: start of that page. Next page: its last slot
+        // (clamped, so a short last page still receives the app).
+        val insert = if (delta < 0) target * lastPerPage
+            else minOf((target + 1) * lastPerPage - 1, tiles.size)
+        tiles.add(insert.coerceIn(0, tiles.size), app.id)
+        // Keep saved positions of apps not currently on the home screen.
+        save("order", tiles + read("order").filter { it !in tiles })
+        page = target
+        render()
     }
 
     private fun cell(app: App, inDock: Boolean): View = LinearLayout(this).apply {
@@ -218,8 +356,30 @@ class MainActivity : Activity() {
             text = app.name; setSingleLine(); gravity = Gravity.CENTER
             setTextColor(fg()); setShadowLayer(4f, 0f, 1f, if (light()) Color.WHITE else Color.BLACK)
         })
-        setOnClickListener { launch(app, it) }
+        setOnClickListener { if (editing && !inDock) menu(app) else launch(app, it) }
         setOnLongClickListener { it.startDragAndDrop(null, View.DragShadowBuilder(it), app.id, 0) }
+        if (editing && !inDock && !noAnim()) {
+            val jiggle = android.animation.ObjectAnimator.ofFloat(this, "rotation", -2f, 2f).apply {
+                duration = 180
+                repeatMode = android.animation.ValueAnimator.REVERSE
+                repeatCount = android.animation.ValueAnimator.INFINITE
+            }
+            addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+                override fun onViewAttachedToWindow(v: View) { if (!jiggle.isStarted) jiggle.start() }
+                override fun onViewDetachedFromWindow(v: View) { jiggle.cancel(); v.rotation = 0f }
+            })
+        }
+        if (inDock && prefs.getBoolean("dockMag", true) && perf() != 2 && !noAnim()) {
+            setOnTouchListener { v, e ->
+                when (e.action) {
+                    MotionEvent.ACTION_DOWN ->
+                        v.animate().scaleX(1.18f).scaleY(1.18f).setDuration(120).start()
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
+                        v.animate().scaleX(1f).scaleY(1f).setDuration(120).start()
+                }
+                false
+            }
+        }
         setOnDragListener { _, e ->
             if (e.action == DragEvent.ACTION_DROP) {
                 val from = e.localState as String
@@ -234,6 +394,8 @@ class MainActivity : Activity() {
     }
 
     private fun move(from: String, to: String) {
+        if (from.startsWith("contact:") || from.startsWith("setting:") ||
+            to.startsWith("contact:") || to.startsWith("setting:")) return
         val list = ordered().map { it.id }.toMutableList()
         val target = list.indexOf(to)
         if (target < 0 || !list.remove(from)) return
@@ -242,6 +404,8 @@ class MainActivity : Activity() {
     }
 
     private fun pin(id: String, before: String?) {
+        if (id.startsWith("contact:") || id.startsWith("setting:"))
+            return toast("Search results can't go in the dock")
         if (id.startsWith("folder:")) return toast("Folders stay on the home screen")
         val list = read("dock").filter { d -> apps.any { it.id == d } }.toMutableList()
         val target = before?.let { list.indexOf(it) } ?: -1
@@ -251,15 +415,34 @@ class MainActivity : Activity() {
         save("dock", list); render()
     }
 
+    private fun dispatchSetting(key: String) {
+        when (key) {
+            "wifi" -> open(Intent(Settings.ACTION_WIFI_SETTINGS))
+            "bluetooth" -> open(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+            "airplane" -> open(Intent(Settings.ACTION_AIRPLANE_MODE_SETTINGS))
+            "display" -> open(Intent(Settings.ACTION_DISPLAY_SETTINGS))
+            "wallpaper" -> open(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Wallpaper"))
+            "home" -> open(Intent(Settings.ACTION_HOME_SETTINGS))
+            "android" -> open(Intent(Settings.ACTION_SETTINGS))
+            "library" -> library()
+            "launcher" -> settings()
+            "controls" -> controls()
+        }
+    }
+
     private fun launch(app: App, v: View) {
         if (app.id.startsWith("folder:")) return openFolder(app.name)
+        if (app.id.startsWith("contact:"))
+            return open(Intent(Intent.ACTION_DIAL,
+                Uri.parse("tel:" + app.id.removePrefix("contact:").replace(" ", ""))))
+        if (app.id.startsWith("setting:")) return dispatchSetting(app.id.removePrefix("setting:"))
         val query = search.text.toString().trim()
         if (query.isNotEmpty()) save("searches", (listOf(query) + (read("searches") - query)).take(8))
         save("recent", (listOf(app.id) + (read("recent") - app.id)).take(12))
         val i = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
             .setComponent(ComponentName.unflattenFromString(app.id))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
-        open(i, if (prefs.getBoolean("still", false)) null else ActivityOptions.makeScaleUpAnimation(v, 0, 0, v.width, v.height).toBundle())
+        open(i, if (noAnim()) null else ActivityOptions.makeScaleUpAnimation(v, 0, 0, v.width, v.height).toBundle())
     }
 
     private fun open(i: Intent, options: Bundle? = null) {
@@ -269,23 +452,34 @@ class MainActivity : Activity() {
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
 
     private fun choose(title: String, items: List<Pair<String, () -> Unit>>) {
-        AlertDialog.Builder(this).setTitle(title)
-            .setItems(items.map { it.first }.toTypedArray()) { _, n -> items[n].second() }.show()
+        val dialog = AlertDialog.Builder(this).setTitle(title)
+            .setItems(items.map { it.first }.toTypedArray()) { _, n -> items[n].second() }.create()
+        if (!noAnim()) dialog.window?.setWindowAnimations(android.R.style.Animation_Dialog)
+        dialog.show()
     }
 
     private fun menu(app: App) {
         if (app.id.startsWith("folder:")) return openFolder(app.name)
+        if (app.id.startsWith("contact:") || app.id.startsWith("setting:")) return launch(app, root)
         val pkg = Uri.parse("package:" + ComponentName.unflattenFromString(app.id)!!.packageName)
         val docked = app.id in read("dock")
-        choose(app.name, listOf(
+        val items = mutableListOf<Pair<String, () -> Unit>>(
             (if (docked) "Remove from dock" else "Add to dock") to {
                 if (docked) { save("dock", read("dock") - app.id); render() } else pin(app.id, null)
-            },
+            }
+        )
+        if (pages > 1 && search.text.toString().trim().isEmpty() &&
+            homeTiles().any { it.id == app.id }) {
+            if (page > 0) items.add("Move to previous page" to { moveToPage(app, -1) })
+            if (page < pages - 1) items.add("Move to next page" to { moveToPage(app, 1) })
+        }
+        items.addAll(listOf(
             "Move to folder" to { pickFolder(app.id) },
             "Hide" to { save("hidden", read("hidden") + app.id); render() },
             "App info" to { open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg)) },
             "Uninstall" to { open(Intent(Intent.ACTION_DELETE, pkg)) }
         ))
+        choose(app.name, items)
     }
 
     private fun more() {
@@ -306,6 +500,17 @@ class MainActivity : Activity() {
             "Add widget" to { addWidget() },
             "Manage widgets" to { manageWidgets() },
             "Launcher settings" to { settings() },
+            "Edit home screen" to { editMode(true) },
+            "Hidden apps" to { hiddenApps() }
+        ))
+    }
+
+    private fun hiddenApps() {
+        val list = read("hidden").mapNotNull { id -> apps.find { it.id == id } }
+        if (list.isEmpty()) return toast("No hidden apps")
+        choose("Hidden apps", list.map { a ->
+            a.name to { save("hidden", read("hidden") - a.id); render() }
+        } + listOf<Pair<String, () -> Unit>>(
             "Unhide all apps" to { save("hidden", emptyList()); render() }
         ))
     }
@@ -360,6 +565,7 @@ class MainActivity : Activity() {
     }
 
     private fun iconFor(id: String): Drawable? {
+        if (id.startsWith("contact:") || id.startsWith("setting:")) return glass()
         if (!id.startsWith("folder:")) return icons[id]
         val parts = folders()[id.removePrefix("folder:")].orEmpty()
             .mapNotNull { icons[it]?.constantState?.newDrawable() }.take(4)
@@ -382,6 +588,18 @@ class MainActivity : Activity() {
         val c = if (light()) 255 else 0
         root.setBackgroundColor(Color.argb(prefs.getInt("dim", 50), c, c, c))
         grid.columnWidth = dp(iconSize() + 52)
+        val cols = prefs.getInt("cols", 0).coerceIn(0, 12)
+        grid.numColumns = if (cols > 0) cols else GridView.AUTO_FIT
+        // Refresh glass surfaces and text colors live (theme/glass/perf changes).
+        search.background = glass()
+        dock.background = glass()
+        controlsBtn.background = glass()
+        doneBtn.background = glass()
+        clock.setTextColor(fg())
+        dots.setTextColor(fg())
+        search.setTextColor(fg())
+        controlsBtn.setTextColor(fg())
+        doneBtn.setTextColor(fg())
         root.removeView(dockBox)
         root.addView(dockBox, if (prefs.getBoolean("dockTop", false)) 1 else root.childCount, LinearLayout.LayoutParams(-2, -2))
         render()
@@ -407,13 +625,64 @@ class MainActivity : Activity() {
             "Large dock" to { setting("dockIcon", 76) },
             "Move dock to top or bottom" to { flip("dockTop", false) },
             "Show or hide dock labels" to { flip("dockLabels", false) },
+            "Grid: automatic columns" to { setting("cols", 0) },
+            "Grid: 4 columns" to { setting("cols", 4) },
+            "Grid: 5 columns" to { setting("cols", 5) },
+            "Grid: 6 columns" to { setting("cols", 6) },
+            "Grid: 7 columns" to { setting("cols", 7) },
+            "Grid: 8 columns" to { setting("cols", 8) },
+            "Glass: low" to { setting("glass", 0) },
+            "Glass: medium" to { setting("glass", 1) },
+            "Glass: high" to { setting("glass", 2) },
+            "Animation speed: fast" to { setting("anim", 0) },
+            "Animation speed: normal" to { setting("anim", 1) },
+            "Animation speed: slow" to { setting("anim", 2) },
+            "Page transition: slide" to { setting("trans", 0) },
+            "Page transition: fade" to { setting("trans", 1) },
+            "Page transition: none" to { setting("trans", 2) },
             "Reduced motion on or off" to { flip("still", false) },
+            "Performance: balanced" to { setting("perf", 0) },
+            "Performance: battery (no page/open animation, low glass)" to { setting("perf", 1) },
+            "Performance: memory (clear icon cache, no dock magnification)" to { setting("perf", 2) },
+            "Dock magnification on or off" to { flip("dockMag", true) },
+            "Recent apps in dock on or off" to { flip("dockRecent", false) },
+            "Page indicators on or off" to { flip("dots", true) },
+            ("Contacts in search: " + if (prefs.getBoolean("contacts", false)) "on" else "off") to { toggleContacts() },
+            "Choose wallpaper" to { open(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), "Wallpaper")) },
+            "Edit home screen" to { editMode(true) },
             "Export backup" to { document(Intent.ACTION_CREATE_DOCUMENT, 3) },
             "Import backup" to { document(Intent.ACTION_OPEN_DOCUMENT, 4) },
             "Reset app order, dock and folders" to {
                 prefs.edit().remove("order").remove("dock").remove("folders").remove("hidden").apply(); render()
-            }
+            },
+            "Reset all launcher settings" to { resetAll() }
         ))
+    }
+
+    private fun toggleContacts() {
+        if (prefs.getBoolean("contacts", false)) {
+            prefs.edit().putBoolean("contacts", false).apply(); render()
+        } else if (checkSelfPermission(android.Manifest.permission.READ_CONTACTS) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            prefs.edit().putBoolean("contacts", true).apply(); render()
+        } else {
+            requestPermissions(arrayOf(android.Manifest.permission.READ_CONTACTS), 5)
+        }
+    }
+
+    private fun resetAll() {
+        AlertDialog.Builder(this)
+            .setTitle("Reset all launcher settings?")
+            .setMessage("Layout, dock, folders, widgets and every setting go back to defaults.")
+            .setPositiveButton("Reset") { _, _ ->
+                read("widgets").forEach { entry ->
+                    entry.substringBefore(":").toIntOrNull()?.let { host.deleteAppWidgetId(it) }
+                }
+                prefs.edit().clear().apply()
+                recreate()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
     }
 
     private fun addWidget() {
@@ -446,10 +715,20 @@ class MainActivity : Activity() {
 
     private fun saveWidgets(list: List<String>) { save("widgets", list); showWidgets() }
 
+    // "id:width:height", or null if the saved entry is malformed.
+    private fun parseWidget(entry: String): Triple<Int, Int, Int>? {
+        val parts = entry.split(":")
+        if (parts.size != 3) return null
+        val id = parts[0].toIntOrNull() ?: return null
+        val w = parts[1].toIntOrNull() ?: return null
+        val h = parts[2].toIntOrNull() ?: return null
+        return Triple(id, w, h)
+    }
+
     private fun showWidgets() {
         widgetRow.removeAllViews()
         read("widgets").forEach { entry ->
-            val (id, w, h) = entry.split(":").map { it.toInt() }
+            val (id, w, h) = parseWidget(entry) ?: return@forEach
             val info = widgets.getAppWidgetInfo(id) ?: return@forEach
             val view = host.createView(applicationContext, id, info)
             view.updateAppWidgetSize(null, w, h, w, h)
@@ -460,15 +739,21 @@ class MainActivity : Activity() {
     private fun manageWidgets() {
         val list = read("widgets")
         choose("Widgets", list.mapIndexed { n, entry ->
-            val id = entry.substringBefore(":").toInt()
-            val label = widgets.getAppWidgetInfo(id)?.loadLabel(packageManager) ?: "Unavailable widget"
+            val id = entry.substringBefore(":").toIntOrNull()
+            val label = id?.let { widgets.getAppWidgetInfo(it)?.loadLabel(packageManager) }
+                ?: "Unavailable widget"
             "${n + 1}. $label" to { editWidget(n) }
         })
     }
 
     private fun editWidget(n: Int) {
         val list = read("widgets").toMutableList()
-        val (id, w, h) = list[n].split(":").map { it.toInt() }
+        if (n !in list.indices) return
+        val parsed = parseWidget(list[n])
+        if (parsed == null) {
+            list.removeAt(n); saveWidgets(list); toast("Removed a broken widget entry"); return
+        }
+        val (id, w, h) = parsed
         fun size(nw: Int, nh: Int): () -> Unit = {
             list[n] = "$id:${nw.coerceIn(120, 720)}:${nh.coerceIn(80, 400)}"; saveWidgets(list)
         }
@@ -492,8 +777,10 @@ class MainActivity : Activity() {
 
     private fun backup(uri: Uri, export: Boolean) {
         val texts = listOf("order", "dock", "hidden", "folders")
-        val numbers = listOf("icon", "dim", "theme", "accent", "dockIcon")
-        val flags = listOf("labels", "dockTop", "dockLabels", "still")
+        val numbers = listOf("icon", "dim", "theme", "accent", "dockIcon",
+            "cols", "glass", "anim", "trans", "perf")
+        val flags = listOf("labels", "dockTop", "dockLabels", "still",
+            "contacts", "dockMag", "dockRecent", "dots")
         try {
             if (export) {
                 val json = JSONObject()
@@ -606,6 +893,8 @@ class MainActivity : Activity() {
             "System display and dark mode" to Settings.ACTION_DISPLAY_SETTINGS
         ).forEach { (name, action) -> button(name) { open(Intent(action)) } }
         button("Launcher light or dark") { theme(if (light()) 2 else 1) }
+        button("Android settings") { open(Intent(Settings.ACTION_SETTINGS)) }
+        button("Edit home screen") { editMode(true) }
         button("Library, widgets and more") { more() }
         dialog.setContentView(ScrollView(this).apply { addView(panel) })
         dialog.window?.apply {
