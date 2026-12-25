@@ -1,6 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
     <uses-permission android:name="android.permission.WRITE_SETTINGS" />
+    <!-- Only used if the user turns on "Contacts in search"; asked at runtime. -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
     <application android:label="NJ Launcher" android:icon="@drawable/icon" android:allowBackup="false">
         <activity android:name=".MainActivity" android:exported="true"
             android:launchMode="singleTask" android:stateNotNeeded="true"
