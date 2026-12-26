@@ -188,7 +188,7 @@ class MainActivity : Activity() {
         super.onCreate(state)
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
+            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
             fitsSystemWindows = true
             setPadding(dp(16), dp(8), dp(16), dp(12))
         }
@@ -267,7 +267,7 @@ class MainActivity : Activity() {
             contentDescription = "Open search"
             setOnClickListener { showSearch() }
         }
-        root.addView(searchPill, LinearLayout.LayoutParams(-2, -2))
+        root.addView(searchPill, LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.CENTER_HORIZONTAL })
         grid.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob ->
             if (r - l != or - ol || b - t != ob - ot) grid.post { render() }
         }
@@ -282,7 +282,7 @@ class MainActivity : Activity() {
             }
         }
         dockBox = HorizontalScrollView(this).apply { addView(dock) }
-        root.addView(dockBox, LinearLayout.LayoutParams(-2, -2))
+        root.addView(dockBox, LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.CENTER_HORIZONTAL })
         setContentView(root)
 
         registerReceiver(packages, IntentFilter().apply {
