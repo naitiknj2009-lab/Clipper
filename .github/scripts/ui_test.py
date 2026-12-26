@@ -69,7 +69,7 @@ shell("uiautomator dump /sdcard/ui.xml")
 open("hierarchy-home.xml","w").write(adb("exec-out","cat","/sdcard/ui.xml").stdout)
 
 # --- control panel ---
-if tap_text("Controls button", text="Controls"):
+if tap_text("Controls button", desc="Controls"):
     shot("02-controls.png")
     back()
 
@@ -94,7 +94,7 @@ shot("04-page-swipe.png")
 shell(f"input swipe {int(w*0.2)} {h//2} {int(w*0.8)} {h//2} 300"); time.sleep(2)
 
 # --- app library via Controls > Library, widgets and more ---
-if tap_text("Controls button (library)", text="Controls"):
+if tap_text("Controls button (library)", desc="Controls"):
     if tap_text("Library entry", text="Library, widgets and more"):
         if tap_text("App Library", text="App Library"):
             shot("05-app-library.png")
@@ -103,8 +103,7 @@ if tap_text("Controls button (library)", text="Controls"):
     back()
 
 # --- edit mode: long-press the date/time widget (top-left) ---
-pos = find(hierarchy(), pattern=r"\d{1,2}:\d{2}.*") or find(
-    hierarchy(), pattern=r"(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)[\s\S]*")
+pos = find(hierarchy(), desc="Date widget. Long press to edit home screen")
 if pos:
     shell(f"input swipe {pos[0]} {pos[1]} {pos[0]} {pos[1]} 900"); time.sleep(2)
     shot("06-edit-mode.png")
