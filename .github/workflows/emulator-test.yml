@@ -31,4 +31,5 @@ jobs:
             *.png
             nj-test.mp4
             issues.txt
+            hierarchy-home.xml
             logcat.txt
