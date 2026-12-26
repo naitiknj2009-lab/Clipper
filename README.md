@@ -1,27 +1,40 @@
-# NJ Launcher 1.2.0
+# NJ Launcher 1.3.0
 
 A lightweight, glass-style Android tablet launcher. Single Kotlin file, no
 libraries beyond the Kotlin standard library, no internet permission, no
 account, no ads or trackers. Built for the Lenovo Tab M10 (Android 10,
 API 29, ARM64, 3 GB RAM), portrait and landscape.
 
-**Status: 1.2.0 is not yet compiled or tested.** 1.1.0 compiled on GitHub
+**Status: 1.3.0 is not yet compiled or tested.** 1.2.0 compiled on GitHub
 Actions and passed a virtual-device (Android 10 emulator) UI test with no
-crashes and no issues found (a home-layout bug was caught from the test
-screenshot and fixed before that pass). 1.2.0 is a visual overhaul of that
-code; it has only been written and carefully re-read so far. The first
-real check is the GitHub Actions build below, then the emulator UI test,
-then the tablet. Nothing here is claimed working until CI compiles it and
-it is tried on the device.
+crashes and no issues found, screenshot verified. 1.3.0 adds generated
+wallpaper presets on top of that code; it has only been written and
+carefully re-read so far. The first real check is the GitHub Actions build
+below, then the emulator UI test, then the tablet. Nothing here is claimed
+working until CI compiles it and it is tried on the device.
+
+## What's new in 1.3.0 (iOS-style wallpapers)
+
+Original generated wallpapers (no copied Apple artwork): each preset is a
+diagonal gradient base with large soft radial glow blobs, drawn once into a
+bitmap, like iOS abstract wallpapers.
+
+- **Six presets** in Settings: **Teal** (default), **Aurora** (green),
+  **Sunset** (purple/orange), **Nebula** (violet), **Graphite** (dark
+  grey), **Pastel** (light pink/blue — text and glass switch to light-mode
+  colours automatically), plus **System wallpaper** to use your own.
+- **Apply as system wallpaper** (Settings) sets the current preset as the
+  device wallpaper too, so the lock screen and other launchers match.
+  Uses the normal `SET_WALLPAPER` permission; nothing is sent anywhere.
+- The chosen wallpaper is included in backup export/import.
 
 ## What's new in 1.2.0 (Liquid Glass look)
 
 Matched to the iPadOS 26 reference look, with original artwork only:
 
-- **Built-in teal-to-blue gradient background** by default (Settings >
-  Background: gradient / wallpaper to switch back to your wallpaper).
-  Text turns white on the gradient, and the gradient runs under a
-  translucent status bar.
+- **Built-in teal-to-blue gradient background** by default (now the Teal
+  wallpaper preset; see 1.3.0 above). Text turns white on the gradient,
+  and the gradient runs under a translucent status bar.
 - **Glass icons by default:** translucent squircle tiles with a partly
   desaturated icon and a white highlight edge, like clear iPadOS icons.
   Settings > Icons: color (solid tiles) / glass / clear (fully
@@ -123,8 +136,10 @@ persist across restarts (SharedPreferences, local only).
 `minSdk`/`targetSdk` 29 (Android 10), no native code (ARM64 fine), no
 dependencies beyond Kotlin, works offline, no root, no Google services, no
 account. Permissions: request-delete-packages (uninstall menu), write
-settings (brightness/rotation, only after you grant it), and read-contacts
-(only asked if you turn on contacts search). Unverified on device.
+settings (brightness/rotation, only after you grant it), read-contacts
+(only asked if you turn on contacts search), and set-wallpaper (normal
+permission, only used by "Apply as system wallpaper"). Unverified on
+device.
 
 ## Test on the tablet
 
@@ -137,8 +152,10 @@ settings (brightness/rotation, only after you grant it), and read-contacts
 4. Edit mode: long-press the date card — icons jiggle, tap opens the
    menu, Done pill exits. Move an app to the next/previous page from its menu.
 5. Grid columns 4–8 and back to automatic; glass low/medium/high (widget
-   cards, dock and pills should update immediately); Background gradient/
-   wallpaper; Icons color/glass/clear (icons reload); page indicators
+   cards, dock and pills should update immediately); Wallpaper Teal/
+   Aurora/Sunset/Nebula/Graphite/Pastel/System (Pastel should flip text
+   dark), then Apply as system wallpaper and check the lock screen;
+   Icons color/glass/clear (icons reload); page indicators
    off/on. Check the dock was seeded on first run and icons are uniform
    squircle tiles; open a folder and check the glass popover grid.
 6. Dock magnification on/off; recent apps in dock on (open a few apps
