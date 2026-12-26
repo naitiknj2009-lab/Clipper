@@ -1,14 +1,33 @@
-# NJ Launcher 1.0.0
+# NJ Launcher 1.1.0
 
 A lightweight, glass-style Android tablet launcher. Single Kotlin file, no
 libraries beyond the Kotlin standard library, no internet permission, no
 account, no ads or trackers. Built for the Lenovo Tab M10 (Android 10,
 API 29, ARM64, 3 GB RAM), portrait and landscape.
 
-**Status: 1.0.0 is not yet compiled or tested.** It has only been written and
-carefully re-read. The first real check is the GitHub Actions build below;
-device behaviour is unverified until it runs on the tablet. Nothing here is
-claimed working until CI compiles it and it is tried on the device.
+**Status: 1.1.0 is not yet compiled or tested.** 1.0.0 compiled on GitHub
+Actions and passed a virtual-device (Android 10 emulator) UI test with no
+crashes and no issues found. 1.1.0 is a visual overhaul of that code; it has
+only been written and carefully re-read so far. The first real check is the
+GitHub Actions build below, then the emulator UI test, then the tablet.
+Nothing here is claimed working until CI compiles it and it is tried on the
+device.
+
+## What's new in 1.1.0 (visual, iPadOS-style)
+
+- No more big centered clock or full-width search bar: a glass **date/time
+  widget** sits top-left, a small **Controls** pill top-right.
+- A small centered **Search pill** above the dock (like iPadOS) opens the
+  search field with the keyboard; Back or Cancel closes it.
+- **Squircle icons:** every app icon is rendered into a uniform
+  rounded-square tile, so round/transparent Android icons line up like iOS.
+- The dock is **seeded on first run** (browser, camera, gallery/photos,
+  files, settings when present) instead of starting as an empty pill;
+  emptying it later never reseeds. An empty dock shows "Drag apps here".
+- Folders open as a **glass popover grid** with Rename / Take out / Delete,
+  menus are glass panels, buttons are no longer uppercase, labels are
+  smaller, glass is more translucent, and default wallpaper dimming is
+  lighter.
 
 ## Build
 
@@ -31,16 +50,19 @@ persist across restarts (SharedPreferences, local only).
 
 ## Included
 
-- **Home screen:** installed-app detection, launching with a scale-up
-  animation, swipeable pages with page indicators (can be turned off),
-  drag to reorder, long-press-and-release menu, folders (create, rename,
-  delete, take apps out, 4-icon glass preview), hide apps, saved layout.
-- **Edit mode:** long-press the clock or the page dots, or use
+- **Home screen:** glass date/time widget, installed-app detection,
+  squircle icon tiles, launching with a scale-up animation, swipeable
+  pages with page indicators (can be turned off), drag to reorder,
+  long-press-and-release menu, folders (create, rename, delete, take apps
+  out, 4-icon glass preview, glass popover grid when opened), hide apps,
+  saved layout.
+- **Edit mode:** long-press the date widget or the page dots, or use
   More/Settings/Controls > Edit home screen. Icons jiggle (unless reduced
   motion or battery mode), tapping an icon opens its menu instead of
-  launching, and a **Done editing** button exits. The app menu also has
+  launching, and a **Done** pill (top-right) exits. The app menu also has
   **Move to previous/next page** when there is more than one page.
-- **Dock:** floating glass dock, drag apps onto it (up to 8), drag within it
+- **Dock:** floating glass dock, seeded with sensible apps on first run,
+  drag apps onto it (up to 8), drag within it
   to reorder, optional labels, size and top/bottom position, press
   magnification (can be turned off), and an option to append up to 3
   recently opened apps that are not already docked.
@@ -63,7 +85,7 @@ persist across restarts (SharedPreferences, local only).
   home screen; library/widgets/more.
 - **App Library:** all apps A–Z, categories, recently installed, recently
   opened here, recent searches with clear-history.
-- **Search:** instant app search; matching settings shortcuts (Wi-Fi,
+- **Search:** tap the Search pill above the dock; instant app search; matching settings shortcuts (Wi-Fi,
   Bluetooth, airplane mode, display, wallpaper, default home app, Android
   settings, App Library, launcher settings, Controls) appear after apps.
   **Contacts in search is opt-in** (off by default): turning it on asks for
@@ -106,14 +128,17 @@ settings (brightness/rotation, only after you grant it), and read-contacts
    none, and each animation speed); rotate portrait/landscape.
 3. Reorder by dragging; dock and undock apps; create/rename/delete a
    folder; hide an app, then unhide just that one (More > Hidden apps).
-4. Edit mode: long-press the clock — icons jiggle, tap opens the menu,
-   Done editing exits. Move an app to the next/previous page from its menu.
-5. Grid columns 4–8 and back to automatic; glass low/medium/high (search
-   bar, dock and clock should update immediately); page indicators off/on.
+4. Edit mode: long-press the date widget — icons jiggle, tap opens the
+   menu, Done pill exits. Move an app to the next/previous page from its menu.
+5. Grid columns 4–8 and back to automatic; glass low/medium/high (date
+   widget, dock and pills should update immediately); page indicators
+   off/on. Check the dock was seeded on first run and icons are uniform
+   squircle tiles; open a folder and check the glass popover grid.
 6. Dock magnification on/off; recent apps in dock on (open a few apps
    first); performance battery (no page animation, fainter glass) and
    memory (no magnification) modes.
-7. Search an app; search "wifi" and "settings" for shortcuts; turn on
+7. Tap the Search pill, search an app; search "wifi" and "settings" for
+   shortcuts; Back should close search back to the pill; turn on
    Contacts in search, allow the permission, search a contact name and tap
    it (dialer should open); also try denying the permission.
 8. Controls: volume, brightness (grant access when asked), rotation,
