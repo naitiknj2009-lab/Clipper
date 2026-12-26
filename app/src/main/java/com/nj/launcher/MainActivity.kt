@@ -10,6 +10,10 @@ import android.content.*
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.LinearGradient
+import android.graphics.Shader
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
@@ -18,6 +22,7 @@ import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.media.AudioManager
+import android.os.BatteryManager
 import android.net.Uri
 import android.os.Bundle
 import android.provider.ContactsContract
@@ -28,7 +33,10 @@ import android.view.*
 import android.view.inputmethod.InputMethodManager
 import java.text.SimpleDateFormat
 import java.util.Date
+import java.util.Calendar
 import java.util.Locale
+import kotlin.math.cos
+import kotlin.math.sin
 import android.widget.*
 
 data class App(val id: String, val name: String)
@@ -47,9 +55,14 @@ class MainActivity : Activity() {
     private val widgets by lazy { AppWidgetManager.getInstance(this) }
 
     private lateinit var dockBox: HorizontalScrollView
-    private lateinit var dateWidget: LinearLayout
-    private lateinit var dateLine: TextView
-    private lateinit var timeLine: TextView
+    private lateinit var clockCard: AnalogClockView
+    private lateinit var dateCard: LinearLayout
+    private lateinit var batteryCard: LinearLayout
+    private lateinit var weekdayLine: TextView
+    private lateinit var dayLine: TextView
+    private lateinit var monthLine: TextView
+    private lateinit var batteryLine: TextView
+    private lateinit var batteryLabel: TextView
     private lateinit var controlsBtn: Button
     private lateinit var doneBtn: Button
     private lateinit var searchRow: LinearLayout
@@ -105,7 +118,15 @@ class MainActivity : Activity() {
         return night != android.content.res.Configuration.UI_MODE_NIGHT_YES
     }
 
-    private fun fg() = if (light()) Color.BLACK else Color.WHITE
+    // Background: 0 = built-in teal/blue gradient (default), 1 = system wallpaper.
+    private fun bg() = prefs.getInt("bg", 0).coerceIn(0, 1)
+
+    private fun fg() = if (bg() == 0 || !light()) Color.WHITE else Color.BLACK
+
+    private fun gradientBg() = GradientDrawable(
+        GradientDrawable.Orientation.TL_BR,
+        intArrayOf(0xFF1B7F8E.toInt(), 0xFF1D4E9E.toInt(), 0xFF123A7A.toInt())
+    )
 
     private val adapter = object : BaseAdapter() {
         override fun getCount() = shown.size
@@ -135,15 +156,23 @@ class MainActivity : Activity() {
     }
 
     private fun glass(radiusDp: Int = 24) = GradientDrawable().apply {
-        val alpha = if (light()) intArrayOf(0x40, 0x66, 0x99)[effectiveGlass()]
+        val alpha = if (bg() == 0) intArrayOf(0x1F, 0x33, 0x4D)[effectiveGlass()]
+            else if (light()) intArrayOf(0x40, 0x66, 0x99)[effectiveGlass()]
             else intArrayOf(0x1A, 0x26, 0x40)[effectiveGlass()]
         val accent = prefs.getInt("accent", 0).coerceIn(0, 3)
-        val stroke = if (accent == 0) (if (light()) 0x66FFFFFF else 0x40FFFFFF) else accents[accent]
+        val stroke = if (accent == 0) (if (bg() == 0) 0x66FFFFFF else if (light()) 0x66FFFFFF else 0x40FFFFFF) else accents[accent]
         setColor(Color.argb(alpha, 255, 255, 255)); cornerRadius = dp(radiusDp).toFloat()
         setStroke(dp(1), stroke)
     }
 
     private fun pill() = glass(28)
+
+    // Extra-translucent dock, like the iPadOS 26 reference.
+    private fun dockBg() = GradientDrawable().apply {
+        setColor(Color.argb(if (bg() == 0) 0x33 else 0x40, 255, 255, 255))
+        cornerRadius = dp(36).toFloat()
+        setStroke(dp(1), 0x80FFFFFF.toInt())
+    }
 
     // Opaque glass panel for dialogs/popovers (readable over any wallpaper).
     private fun panelBg() = GradientDrawable().apply {
@@ -158,8 +187,23 @@ class MainActivity : Activity() {
 
     private fun updateDate() {
         val now = Date()
-        dateLine.text = SimpleDateFormat("EEEE\nd MMMM", Locale.getDefault()).format(now)
-        timeLine.text = SimpleDateFormat("h:mm a", Locale.getDefault()).format(now)
+        weekdayLine.text = SimpleDateFormat("EEEE", Locale.getDefault()).format(now).uppercase()
+        dayLine.text = SimpleDateFormat("d", Locale.getDefault()).format(now)
+        monthLine.text = SimpleDateFormat("MMMM", Locale.getDefault()).format(now)
+        val battery = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val level = battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+        val scale = battery?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
+        val status = battery?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+        batteryLine.text = if (level >= 0 && scale > 0) "${level * 100 / scale}%" else "--%"
+        batteryLabel.text = if (status == BatteryManager.BATTERY_STATUS_CHARGING ||
+            status == BatteryManager.BATTERY_STATUS_FULL) "Battery · charging" else "Battery"
+        clockCard.invalidate()
+    }
+
+    private fun openAppNamed(name: String) {
+        val app = apps.firstOrNull { it.name.equals(name, ignoreCase = true) }
+            ?: apps.firstOrNull { it.name.contains(name, ignoreCase = true) }
+        if (app != null) launch(app, root) else toast("No $name app found")
     }
 
     private fun showSearch() {
@@ -186,27 +230,70 @@ class MainActivity : Activity() {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        window.addFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS)
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            fitsSystemWindows = true
-            setPadding(dp(16), dp(8), dp(16), dp(12))
+            fitsSystemWindows = false
+            setPadding(dp(16), dp(36), dp(16), dp(12))
         }
         val top = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        dateLine = TextView(this).apply {
-            textSize = 15f; setTextColor(fg()); setTypeface(typeface, Typeface.BOLD)
+        fun cardParams() = LinearLayout.LayoutParams(dp(110), dp(110)).apply {
+            setMargins(0, 0, dp(12), 0)
         }
-        timeLine = TextView(this).apply { textSize = 30f; setTextColor(fg()) }
-        dateWidget = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
+        clockCard = AnalogClockView().apply {
             background = glass()
-            setPadding(dp(18), dp(12), dp(18), dp(12))
-            contentDescription = "Date and time. Long press to edit home screen"
-            addView(dateLine)
-            addView(timeLine)
+            contentDescription = "Clock. Long press to edit home screen"
+            setOnClickListener { openAppNamed("Clock") }
             setOnLongClickListener { editMode(true); true }
         }
-        top.addView(dateWidget)
+        top.addView(clockCard, cardParams())
+        weekdayLine = TextView(this).apply {
+            textSize = 11f; setTextColor(fg()); setTypeface(typeface, Typeface.BOLD)
+            gravity = Gravity.CENTER
+        }
+        dayLine = TextView(this).apply {
+            textSize = 40f; setTextColor(fg()); setTypeface(typeface, Typeface.BOLD)
+            gravity = Gravity.CENTER
+        }
+        monthLine = TextView(this).apply {
+            textSize = 13f; setTextColor(fg()); gravity = Gravity.CENTER
+        }
+        dateCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            background = glass()
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            contentDescription = "Date widget. Long press to edit home screen"
+            addView(weekdayLine)
+            addView(dayLine)
+            addView(monthLine)
+            setOnClickListener { openAppNamed("Calendar") }
+            setOnLongClickListener { editMode(true); true }
+        }
+        top.addView(dateCard, cardParams())
+        batteryLine = TextView(this).apply {
+            textSize = 32f; setTextColor(fg()); setTypeface(typeface, Typeface.BOLD)
+            gravity = Gravity.CENTER
+        }
+        batteryLabel = TextView(this).apply {
+            textSize = 12f; setTextColor(fg()); gravity = Gravity.CENTER
+        }
+        batteryCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            background = glass()
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            contentDescription = "Battery. Long press to edit home screen"
+            addView(batteryLine)
+            addView(batteryLabel)
+            setOnClickListener {
+                try { startActivity(Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS)) }
+                catch (e: Exception) { open(Intent(Settings.ACTION_SETTINGS)) }
+            }
+            setOnLongClickListener { editMode(true); true }
+        }
+        top.addView(batteryCard, cardParams())
         top.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
         doneBtn = Button(this).apply {
             text = "Done"; isAllCaps = false; background = pill(); setTextColor(fg())
@@ -216,8 +303,11 @@ class MainActivity : Activity() {
         }
         top.addView(doneBtn)
         controlsBtn = Button(this).apply {
-            text = "Controls"; isAllCaps = false; background = pill(); setTextColor(fg())
-            setPadding(dp(18), dp(8), dp(18), dp(8))
+            text = "•••"; isAllCaps = false; background = glass(28); setTextColor(fg())
+            textSize = 18f
+            contentDescription = "Controls"
+            minimumWidth = dp(52); minimumHeight = dp(52)
+            setPadding(dp(10), dp(6), dp(10), dp(10))
             setOnClickListener { controls() }
         }
         top.addView(controlsBtn)
@@ -251,7 +341,7 @@ class MainActivity : Activity() {
         root.addView(HorizontalScrollView(this).apply { addView(widgetRow) }, LinearLayout.LayoutParams(-1, -2))
 
         grid = GridView(this).apply {
-            numColumns = GridView.AUTO_FIT; verticalSpacing = dp(8)
+            numColumns = GridView.AUTO_FIT; verticalSpacing = dp(14); horizontalSpacing = dp(8)
             adapter = this@MainActivity.adapter
         }
         root.addView(grid, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -262,8 +352,8 @@ class MainActivity : Activity() {
         }
         root.addView(dots, LinearLayout.LayoutParams(-1, -2))
         searchPill = Button(this).apply {
-            text = "Search"; isAllCaps = false; background = pill(); setTextColor(fg())
-            setPadding(dp(24), dp(6), dp(24), dp(6))
+            text = "⌕  Search"; isAllCaps = false; background = pill(); setTextColor(fg())
+            setPadding(dp(18), dp(4), dp(18), dp(4))
             contentDescription = "Open search"
             setOnClickListener { showSearch() }
         }
@@ -273,9 +363,9 @@ class MainActivity : Activity() {
         }
 
         dock = LinearLayout(this).apply {
-            background = glass(32); gravity = Gravity.CENTER
+            background = dockBg(); gravity = Gravity.CENTER
             minimumHeight = dp(76); minimumWidth = dp(200)
-            setPadding(dp(14), dp(6), dp(14), dp(6))
+            setPadding(dp(16), dp(10), dp(16), dp(10))
             setOnDragListener { _, e ->
                 if (e.action == DragEvent.ACTION_DROP) pin(e.localState as String, null)
                 true
@@ -318,9 +408,11 @@ class MainActivity : Activity() {
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); page = 0; hideSearch(); render() }
     override fun onBackPressed() { if (searchRow.visibility == View.VISIBLE) hideSearch() else search.text.clear() }
 
-    // Uniform iOS-style tile: icon clipped to a squircle over a solid backing,
-    // so round/transparent Android icons still line up as equal tiles.
+    // Uniform iOS-style tile. Icon style: 0 = color squircle on solid backing,
+    // 1 = glass (default: translucent backing, partly desaturated icon),
+    // 2 = clear (fully desaturated, like iPadOS 26 clear icons).
     private fun squircle(icon: Drawable): Drawable {
+        val style = prefs.getInt("iconStyle", 1).coerceIn(0, 2)
         val size = 144
         val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
@@ -328,15 +420,45 @@ class MainActivity : Activity() {
             addRoundRect(RectF(0f, 0f, size.toFloat(), size.toFloat()),
                 size * 0.22f, size * 0.22f, Path.Direction.CW)
         }
-        canvas.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = if (light()) Color.WHITE else 0xFF2C2C2E.toInt()
-        })
+        if (style == 0) {
+            canvas.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = if (light()) Color.WHITE else 0xFF2C2C2E.toInt()
+            })
+        } else {
+            val backing = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = LinearGradient(0f, 0f, 0f, size.toFloat(),
+                    if (style == 1) 0x59FFFFFF else 0x33FFFFFF,
+                    if (style == 1) 0x26FFFFFF else 0x1AFFFFFF,
+                    Shader.TileMode.CLAMP)
+            }
+            canvas.drawPath(path, backing)
+        }
         canvas.save()
         canvas.clipPath(path)
         val inset = (size * 0.06f).toInt()
         icon.setBounds(inset, inset, size - inset, size - inset)
-        icon.draw(canvas)
+        if (style == 0) {
+            icon.draw(canvas)
+        } else {
+            // Draw the icon through a desaturating, slightly transparent layer.
+            val layerPaint = Paint().apply {
+                alpha = if (style == 1) 200 else 160
+                colorFilter = ColorMatrixColorFilter(ColorMatrix().apply {
+                    setSaturation(if (style == 1) 0.35f else 0f)
+                })
+            }
+            val layer = canvas.saveLayer(null, layerPaint)
+            icon.draw(canvas)
+            canvas.restoreToCount(layer)
+        }
         canvas.restore()
+        if (style != 0) {
+            canvas.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                this.style = Paint.Style.STROKE
+                strokeWidth = 2f
+                color = 0x80FFFFFF.toInt()
+            })
+        }
         return BitmapDrawable(resources, bitmap)
     }
 
@@ -490,7 +612,7 @@ class MainActivity : Activity() {
         if (prefs.getBoolean(if (inDock) "dockLabels" else "labels", !inDock)) addView(TextView(context).apply {
             text = app.name; setSingleLine(); gravity = Gravity.CENTER; textSize = 12f
             ellipsize = android.text.TextUtils.TruncateAt.END
-            setTextColor(fg()); setShadowLayer(6f, 0f, 1.5f, if (light()) Color.WHITE else Color.BLACK)
+            setTextColor(fg()); setShadowLayer(6f, 0f, 1.5f, if (bg() == 0 || !light()) Color.BLACK else Color.WHITE)
         })
         setOnClickListener { if (editing && !inDock) menu(app) else launch(app, it) }
         setOnLongClickListener { it.startDragAndDrop(null, View.DragShadowBuilder(it), app.id, 0) }
@@ -776,24 +898,34 @@ class MainActivity : Activity() {
         return layers
     }
 
-    private fun iconSize() = prefs.getInt("icon", 60)
+    private fun iconSize() = prefs.getInt("icon", 64)
 
     private fun applySettings() {
-        val c = if (light()) 255 else 0
-        root.setBackgroundColor(Color.argb(prefs.getInt("dim", 24), c, c, c))
+        if (bg() == 0) {
+            root.background = gradientBg()
+        } else {
+            val c = if (light()) 255 else 0
+            root.setBackgroundColor(Color.argb(prefs.getInt("dim", 24), c, c, c))
+        }
         grid.columnWidth = dp(iconSize() + 52)
         val cols = prefs.getInt("cols", 0).coerceIn(0, 12)
         grid.numColumns = if (cols > 0) cols else GridView.AUTO_FIT
         // Refresh glass surfaces and text colors live (theme/glass/perf changes).
         search.background = pill()
-        dock.background = glass(32)
-        dateWidget.background = glass()
-        controlsBtn.background = pill()
+        dock.background = dockBg()
+        clockCard.background = glass()
+        dateCard.background = glass()
+        batteryCard.background = glass()
+        controlsBtn.background = glass(28)
         doneBtn.background = pill()
         searchPill.background = pill()
         cancelBtn.background = pill()
-        dateLine.setTextColor(fg())
-        timeLine.setTextColor(fg())
+        weekdayLine.setTextColor(fg())
+        dayLine.setTextColor(fg())
+        monthLine.setTextColor(fg())
+        batteryLine.setTextColor(fg())
+        batteryLabel.setTextColor(fg())
+        clockCard.invalidate()
         dots.setTextColor(fg())
         search.setTextColor(fg())
         controlsBtn.setTextColor(fg())
@@ -807,6 +939,14 @@ class MainActivity : Activity() {
     }
 
     private fun setting(key: String, value: Int) { prefs.edit().putInt(key, value).apply(); applySettings() }
+
+    // Icons are masked and cached at load time, so a style change reloads them.
+    private fun iconStyle(value: Int) {
+        prefs.edit().putInt("iconStyle", value).apply()
+        icons.clear()
+        applySettings()
+        load()
+    }
 
     private fun settings() {
         choose("Launcher settings", listOf(
@@ -835,6 +975,11 @@ class MainActivity : Activity() {
             "Glass: low" to { setting("glass", 0) },
             "Glass: medium" to { setting("glass", 1) },
             "Glass: high" to { setting("glass", 2) },
+            "Background: gradient" to { setting("bg", 0) },
+            "Background: wallpaper" to { setting("bg", 1) },
+            "Icons: color" to { iconStyle(0) },
+            "Icons: glass" to { iconStyle(1) },
+            "Icons: clear" to { iconStyle(2) },
             "Animation speed: fast" to { setting("anim", 0) },
             "Animation speed: normal" to { setting("anim", 1) },
             "Animation speed: slow" to { setting("anim", 2) },
@@ -983,7 +1128,7 @@ class MainActivity : Activity() {
     private fun backup(uri: Uri, export: Boolean) {
         val texts = listOf("order", "dock", "hidden", "folders")
         val numbers = listOf("icon", "dim", "theme", "accent", "dockIcon",
-            "cols", "glass", "anim", "trans", "perf")
+            "cols", "glass", "anim", "trans", "perf", "bg", "iconStyle")
         val flags = listOf("labels", "dockTop", "dockLabels", "still",
             "contacts", "dockMag", "dockRecent", "dots", "seeded")
         try {
@@ -1108,5 +1253,71 @@ class MainActivity : Activity() {
         }
         dialog.show()
         dialog.window?.setLayout(dp(360), ViewGroup.LayoutParams.WRAP_CONTENT)
+    }
+
+    // Analog clock widget card, drawn by hand (no assets). Redraws every
+    // 30 seconds while attached; second hand is minute-accurate enough.
+    private inner class AnalogClockView : View(this@MainActivity) {
+        private val tick = object : Runnable {
+            override fun run() {
+                invalidate()
+                postDelayed(this, 30_000)
+            }
+        }
+
+        override fun onAttachedToWindow() {
+            super.onAttachedToWindow()
+            postDelayed(tick, 30_000)
+        }
+
+        override fun onDetachedFromWindow() {
+            removeCallbacks(tick)
+            super.onDetachedFromWindow()
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val cx = width / 2f
+            val cy = height / 2f
+            val radius = minOf(width, height) / 2f - dp(14)
+            val face = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = dp(2).toFloat()
+                color = fg()
+                alpha = 160
+            }
+            canvas.drawCircle(cx, cy, radius, face)
+            val tickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = fg(); strokeWidth = dp(2).toFloat(); strokeCap = Paint.Cap.ROUND
+            }
+            for (i in 0 until 12) {
+                val angle = Math.toRadians(i * 30.0 - 90)
+                val inner = radius - dp(if (i % 3 == 0) 10 else 6)
+                canvas.drawLine(
+                    cx + (inner * cos(angle)).toFloat(), cy + (inner * sin(angle)).toFloat(),
+                    cx + (radius - dp(2)) * cos(angle).toFloat(),
+                    cy + (radius - dp(2)) * sin(angle).toFloat(), tickPaint
+                )
+            }
+            val now = Calendar.getInstance()
+            val minute = now.get(Calendar.MINUTE) + now.get(Calendar.SECOND) / 60f
+            val hour = now.get(Calendar.HOUR) % 12 + minute / 60f
+            fun hand(angleDeg: Double, length: Float, widthDp: Int, color: Int) {
+                val angle = Math.toRadians(angleDeg - 90)
+                canvas.drawLine(cx, cy,
+                    cx + (length * cos(angle)).toFloat(),
+                    cy + (length * sin(angle)).toFloat(),
+                    Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        this.color = color
+                        strokeWidth = dp(widthDp).toFloat()
+                        strokeCap = Paint.Cap.ROUND
+                    })
+            }
+            hand(hour * 30.0, radius * 0.55f, 5, fg())
+            hand(minute * 6.0, radius * 0.8f, 3, fg())
+            hand(now.get(Calendar.SECOND) * 6.0, radius * 0.85f, 1, 0xFFFF9500.toInt())
+            canvas.drawCircle(cx, cy, dp(3).toFloat(),
+                Paint(Paint.ANTI_ALIAS_FLAG).apply { color = fg() })
+        }
     }
 }
