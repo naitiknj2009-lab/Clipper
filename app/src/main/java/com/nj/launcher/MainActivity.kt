@@ -207,7 +207,7 @@ class MainActivity : Activity() {
             setOnLongClickListener { editMode(true); true }
         }
         top.addView(dateWidget)
-        top.addView(View(this), LinearLayout.LayoutParams(0, -2, 1f))
+        top.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
         doneBtn = Button(this).apply {
             text = "Done"; isAllCaps = false; background = pill(); setTextColor(fg())
             setPadding(dp(18), dp(8), dp(18), dp(8))
