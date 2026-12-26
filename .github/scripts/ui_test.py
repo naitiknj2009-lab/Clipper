@@ -65,6 +65,8 @@ if not alive():
 rec = subprocess.Popen(["adb", "shell", "screenrecord", "--time-limit", "170", "/sdcard/nj-test.mp4"])
 time.sleep(1)
 shot("01-home-portrait.png")
+shell("uiautomator dump /sdcard/ui.xml")
+open("hierarchy-home.xml","w").write(adb("exec-out","cat","/sdcard/ui.xml").stdout)
 
 # --- control panel ---
 if tap_text("Controls button", text="Controls"):
