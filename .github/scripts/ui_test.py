@@ -71,13 +71,17 @@ if tap_text("Controls button", text="Controls"):
     shot("02-controls.png")
     back()
 
-# --- search: type like a user ---
-if tap_text("search field", text="Search apps"):
+# --- search: tap the Search pill above the dock, then type like a user ---
+if tap_text("Search pill", desc="Open search"):
+    time.sleep(1)
+    pos = find(hierarchy(), text="Search apps")
+    if pos:
+        shell(f"input tap {pos[0]} {pos[1]}"); time.sleep(1)
     shell("input text wifi"); time.sleep(2)
     shot("03-search-wifi.png")
     for _ in range(6):
         shell("input keyevent 67")
-    back()
+    back()  # hides the search field, back to the pill
 
 # --- page swipe ---
 size = shell("wm size").stdout
@@ -96,14 +100,15 @@ if tap_text("Controls button (library)", text="Controls"):
         back()
     back()
 
-# --- edit mode: long-press the clock ---
-pos = find(hierarchy(), pattern=r"\d{1,2}:\d{2}.*")
+# --- edit mode: long-press the date/time widget (top-left) ---
+pos = find(hierarchy(), pattern=r"\d{1,2}:\d{2}.*") or find(
+    hierarchy(), pattern=r"(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)[\s\S]*")
 if pos:
     shell(f"input swipe {pos[0]} {pos[1]} {pos[0]} {pos[1]} 900"); time.sleep(2)
     shot("06-edit-mode.png")
-    tap_text("Done editing", text="Done editing")
+    tap_text("Done button", text="Done")
 else:
-    issues.append("NOT FOUND: clock for edit-mode long-press")
+    issues.append("NOT FOUND: date widget for edit-mode long-press")
 
 # --- landscape ---
 shell("settings put system accelerometer_rotation 0")
