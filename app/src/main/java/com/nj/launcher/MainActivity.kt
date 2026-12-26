@@ -7,7 +7,14 @@ import android.graphics.drawable.LayerDrawable
 import org.json.JSONArray
 import org.json.JSONObject
 import android.content.*
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.media.AudioManager
@@ -18,6 +25,10 @@ import android.provider.Settings
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.*
+import android.view.inputmethod.InputMethodManager
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import android.widget.*
 
 data class App(val id: String, val name: String)
@@ -36,9 +47,14 @@ class MainActivity : Activity() {
     private val widgets by lazy { AppWidgetManager.getInstance(this) }
 
     private lateinit var dockBox: HorizontalScrollView
-    private lateinit var clock: TextClock
+    private lateinit var dateWidget: LinearLayout
+    private lateinit var dateLine: TextView
+    private lateinit var timeLine: TextView
     private lateinit var controlsBtn: Button
     private lateinit var doneBtn: Button
+    private lateinit var searchRow: LinearLayout
+    private lateinit var searchPill: Button
+    private lateinit var cancelBtn: Button
     private var editing = false
     private var lastPerPage = 1
     private var page = 0
@@ -118,10 +134,48 @@ class MainActivity : Activity() {
         else -> 180L
     }
 
-    private fun glass() = GradientDrawable().apply {
-        val alpha = if (light()) intArrayOf(0x66, 0x99, 0xCC)[effectiveGlass()]
-            else intArrayOf(0x26, 0x40, 0x66)[effectiveGlass()]
-        setColor(Color.argb(alpha, 255, 255, 255)); cornerRadius = dp(28).toFloat(); setStroke(dp(1), accents[prefs.getInt("accent", 0).coerceIn(0, 3)])
+    private fun glass(radiusDp: Int = 24) = GradientDrawable().apply {
+        val alpha = if (light()) intArrayOf(0x40, 0x66, 0x99)[effectiveGlass()]
+            else intArrayOf(0x1A, 0x26, 0x40)[effectiveGlass()]
+        val accent = prefs.getInt("accent", 0).coerceIn(0, 3)
+        val stroke = if (accent == 0) (if (light()) 0x66FFFFFF else 0x40FFFFFF) else accents[accent]
+        setColor(Color.argb(alpha, 255, 255, 255)); cornerRadius = dp(radiusDp).toFloat()
+        setStroke(dp(1), stroke)
+    }
+
+    private fun pill() = glass(28)
+
+    // Opaque glass panel for dialogs/popovers (readable over any wallpaper).
+    private fun panelBg() = GradientDrawable().apply {
+        setColor(if (light()) 0xE6FFFFFF.toInt() else 0xE61C1C1E.toInt())
+        cornerRadius = dp(28).toFloat()
+        setStroke(dp(1), if (light()) 0x66FFFFFF else 0x40FFFFFF)
+    }
+
+    private fun dialogBuilder() = AlertDialog.Builder(this,
+        if (light()) android.R.style.Theme_Material_Light_Dialog_Alert
+        else android.R.style.Theme_Material_Dialog_Alert)
+
+    private fun updateDate() {
+        val now = Date()
+        dateLine.text = SimpleDateFormat("EEEE\nd MMMM", Locale.getDefault()).format(now)
+        timeLine.text = SimpleDateFormat("h:mm a", Locale.getDefault()).format(now)
+    }
+
+    private fun showSearch() {
+        searchRow.visibility = View.VISIBLE
+        searchPill.visibility = View.GONE
+        search.requestFocus()
+        (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager)
+            .showSoftInput(search, InputMethodManager.SHOW_IMPLICIT)
+    }
+
+    private fun hideSearch() {
+        search.text.clear()
+        searchRow.visibility = View.GONE
+        searchPill.visibility = View.VISIBLE
+        (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager)
+            .hideSoftInputFromWindow(search.windowToken, 0)
     }
 
     private fun editMode(on: Boolean) {
@@ -138,14 +192,39 @@ class MainActivity : Activity() {
             fitsSystemWindows = true
             setPadding(dp(16), dp(8), dp(16), dp(12))
         }
-        clock = TextClock(this).apply {
-            textSize = 32f; setTextColor(fg()); gravity = Gravity.CENTER
+        val top = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        dateLine = TextView(this).apply {
+            textSize = 15f; setTextColor(fg()); setTypeface(typeface, Typeface.BOLD)
+        }
+        timeLine = TextView(this).apply { textSize = 30f; setTextColor(fg()) }
+        dateWidget = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = glass()
+            setPadding(dp(18), dp(12), dp(18), dp(12))
+            contentDescription = "Date and time. Long press to edit home screen"
+            addView(dateLine)
+            addView(timeLine)
             setOnLongClickListener { editMode(true); true }
         }
-        root.addView(clock)
+        top.addView(dateWidget)
+        top.addView(View(this), LinearLayout.LayoutParams(0, -2, 1f))
+        doneBtn = Button(this).apply {
+            text = "Done"; isAllCaps = false; background = pill(); setTextColor(fg())
+            setPadding(dp(18), dp(8), dp(18), dp(8))
+            visibility = View.GONE
+            setOnClickListener { editMode(false) }
+        }
+        top.addView(doneBtn)
+        controlsBtn = Button(this).apply {
+            text = "Controls"; isAllCaps = false; background = pill(); setTextColor(fg())
+            setPadding(dp(18), dp(8), dp(18), dp(8))
+            setOnClickListener { controls() }
+        }
+        top.addView(controlsBtn)
+        root.addView(top, LinearLayout.LayoutParams(-1, -2))
 
         search = EditText(this).apply {
-            hint = "Search apps"; setSingleLine(); background = glass()
+            hint = "Search apps"; setSingleLine(); background = pill()
             setTextColor(fg()); setHintTextColor(Color.LTGRAY)
             setPadding(dp(20), dp(10), dp(20), dp(10))
             addTextChangedListener(object : TextWatcher {
@@ -154,11 +233,19 @@ class MainActivity : Activity() {
                 override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             })
         }
-        val top = LinearLayout(this)
-        top.addView(search, LinearLayout.LayoutParams(0, -2, 1f))
-        controlsBtn = Button(this).apply { text = "Controls"; background = glass(); setTextColor(fg()); setOnClickListener { controls() } }
-        top.addView(controlsBtn)
-        root.addView(top, LinearLayout.LayoutParams(-1, -2))
+        cancelBtn = Button(this).apply {
+            text = "Cancel"; isAllCaps = false; background = pill(); setTextColor(fg())
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+            setOnClickListener { hideSearch() }
+        }
+        searchRow = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            visibility = View.GONE
+            setPadding(0, dp(8), 0, 0)
+            addView(search, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(cancelBtn)
+        }
+        root.addView(searchRow, LinearLayout.LayoutParams(-1, -2))
 
         widgetRow = LinearLayout(this)
         root.addView(HorizontalScrollView(this).apply { addView(widgetRow) }, LinearLayout.LayoutParams(-1, -2))
@@ -169,25 +256,26 @@ class MainActivity : Activity() {
         }
         root.addView(grid, LinearLayout.LayoutParams(-1, 0, 1f))
 
-        doneBtn = Button(this).apply {
-            text = "Done editing"; background = glass(); setTextColor(fg())
-            visibility = View.GONE
-            setOnClickListener { editMode(false) }
-        }
-        root.addView(doneBtn, LinearLayout.LayoutParams(-2, -2))
         dots = TextView(this).apply {
             gravity = Gravity.CENTER; setTextColor(fg())
             setOnLongClickListener { editMode(true); true }
         }
         root.addView(dots, LinearLayout.LayoutParams(-1, -2))
+        searchPill = Button(this).apply {
+            text = "Search"; isAllCaps = false; background = pill(); setTextColor(fg())
+            setPadding(dp(24), dp(6), dp(24), dp(6))
+            contentDescription = "Open search"
+            setOnClickListener { showSearch() }
+        }
+        root.addView(searchPill, LinearLayout.LayoutParams(-2, -2))
         grid.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob ->
             if (r - l != or - ol || b - t != ob - ot) grid.post { render() }
         }
 
         dock = LinearLayout(this).apply {
-            background = glass(); gravity = Gravity.CENTER
-            minimumHeight = dp(88); minimumWidth = dp(240)
-            setPadding(dp(12), 0, dp(12), 0)
+            background = glass(32); gravity = Gravity.CENTER
+            minimumHeight = dp(76); minimumWidth = dp(200)
+            setPadding(dp(14), dp(6), dp(14), dp(6))
             setOnDragListener { _, e ->
                 if (e.action == DragEvent.ACTION_DROP) pin(e.localState as String, null)
                 true
@@ -209,7 +297,7 @@ class MainActivity : Activity() {
     }
 
     override fun onStart() {
-        super.onStart(); host.startListening()
+        super.onStart(); host.startListening(); updateDate()
         if (apps.isNotEmpty() && icons.isEmpty()) load()
     }
     override fun onStop() {
@@ -227,8 +315,50 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() { unregisterReceiver(packages); super.onDestroy() }
-    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); page = 0; search.text.clear(); render() }
-    override fun onBackPressed() { search.text.clear() }
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); page = 0; hideSearch(); render() }
+    override fun onBackPressed() { if (searchRow.visibility == View.VISIBLE) hideSearch() else search.text.clear() }
+
+    // Uniform iOS-style tile: icon clipped to a squircle over a solid backing,
+    // so round/transparent Android icons still line up as equal tiles.
+    private fun squircle(icon: Drawable): Drawable {
+        val size = 144
+        val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val path = Path().apply {
+            addRoundRect(RectF(0f, 0f, size.toFloat(), size.toFloat()),
+                size * 0.22f, size * 0.22f, Path.Direction.CW)
+        }
+        canvas.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = if (light()) Color.WHITE else 0xFF2C2C2E.toInt()
+        })
+        canvas.save()
+        canvas.clipPath(path)
+        val inset = (size * 0.06f).toInt()
+        icon.setBounds(inset, inset, size - inset, size - inset)
+        icon.draw(canvas)
+        canvas.restore()
+        return BitmapDrawable(resources, bitmap)
+    }
+
+    // First run only: give the dock sensible apps instead of an empty pill.
+    // The "seeded" flag means emptying the dock later never reseeds it.
+    private fun seedDock() {
+        if (prefs.getBoolean("seeded", false) || apps.isEmpty()) return
+        if (prefs.contains("dock")) {
+            prefs.edit().putBoolean("seeded", true).apply(); return
+        }
+        val slots = listOf(listOf("chrome", "brows"), listOf("camera"),
+            listOf("gallery", "photos"), listOf("files"), listOf("settings"))
+        val picked = mutableListOf<String>()
+        slots.forEach { keys ->
+            apps.firstOrNull { app ->
+                app.id !in picked && keys.any { app.name.contains(it, ignoreCase = true) }
+            }?.let { picked.add(it.id) }
+        }
+        apps.forEach { if (picked.size < 5 && it.id !in picked) picked.add(it.id) }
+        save("dock", picked.take(5))
+        prefs.edit().putBoolean("seeded", true).apply()
+    }
 
     private fun load() {
         val known = HashSet(icons.keys)
@@ -239,12 +369,12 @@ class MainActivity : Activity() {
                 .filter { it.activityInfo.packageName != packageName }
                 .map {
                     val id = ComponentName(it.activityInfo.packageName, it.activityInfo.name).flattenToString()
-                    if (id !in known) fresh[id] = it.loadIcon(packageManager)
+                    if (id !in known) fresh[id] = squircle(it.loadIcon(packageManager))
                     App(id, it.loadLabel(packageManager).toString())
                 }.sortedBy { it.name.lowercase() }
             runOnUiThread {
                 if (isFinishing || isDestroyed) return@runOnUiThread
-                icons.putAll(fresh); apps = list; render()
+                icons.putAll(fresh); apps = list; seedDock(); render()
             }
         }.start()
     }
@@ -301,6 +431,7 @@ class MainActivity : Activity() {
     }
 
     private fun render() {
+        updateDate()
         val hidden = read("hidden").toSet()
         val q = search.text.toString().trim()
         val all = if (q.isEmpty()) homeTiles()
@@ -327,6 +458,10 @@ class MainActivity : Activity() {
         dockIds.forEach { id ->
             apps.find { it.id == id }?.let { dock.addView(cell(it, true), LinearLayout.LayoutParams(dp(dockSize() + 32), -2)) }
         }
+        if (dock.childCount == 0) dock.addView(TextView(this).apply {
+            text = "Drag apps here"; setTextColor(fg()); gravity = Gravity.CENTER
+            setPadding(dp(16), dp(16), dp(16), dp(16))
+        })
     }
 
     private fun moveToPage(app: App, delta: Int) {
@@ -353,8 +488,9 @@ class MainActivity : Activity() {
         contentDescription = app.name
         addView(ImageView(context).apply { setImageDrawable(iconFor(app.id)) }, LinearLayout.LayoutParams(dp(if (inDock) dockSize() else iconSize()), dp(if (inDock) dockSize() else iconSize())))
         if (prefs.getBoolean(if (inDock) "dockLabels" else "labels", !inDock)) addView(TextView(context).apply {
-            text = app.name; setSingleLine(); gravity = Gravity.CENTER
-            setTextColor(fg()); setShadowLayer(4f, 0f, 1f, if (light()) Color.WHITE else Color.BLACK)
+            text = app.name; setSingleLine(); gravity = Gravity.CENTER; textSize = 12f
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setTextColor(fg()); setShadowLayer(6f, 0f, 1.5f, if (light()) Color.WHITE else Color.BLACK)
         })
         setOnClickListener { if (editing && !inDock) menu(app) else launch(app, it) }
         setOnLongClickListener { it.startDragAndDrop(null, View.DragShadowBuilder(it), app.id, 0) }
@@ -452,8 +588,9 @@ class MainActivity : Activity() {
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
 
     private fun choose(title: String, items: List<Pair<String, () -> Unit>>) {
-        val dialog = AlertDialog.Builder(this).setTitle(title)
+        val dialog = dialogBuilder().setTitle(title)
             .setItems(items.map { it.first }.toTypedArray()) { _, n -> items[n].second() }.create()
+        dialog.window?.setBackgroundDrawable(panelBg())
         if (!noAnim()) dialog.window?.setWindowAnimations(android.R.style.Animation_Dialog)
         dialog.show()
     }
@@ -541,9 +678,13 @@ class MainActivity : Activity() {
 
     private fun askName(title: String, done: (String) -> Unit) {
         val input = EditText(this).apply { setSingleLine() }
-        AlertDialog.Builder(this).setTitle(title).setView(input)
+        val dialog = dialogBuilder().setTitle(title).setView(input)
             .setPositiveButton("OK") { _, _ -> input.text.toString().trim().takeIf { it.isNotEmpty() }?.let(done) }
-            .setNegativeButton("Cancel", null).show()
+            .setNegativeButton("Cancel", null).create()
+        dialog.window?.setBackgroundDrawable(panelBg())
+        dialog.show()
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.isAllCaps = false
+        dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.isAllCaps = false
     }
 
     private fun pickFolder(id: String) {
@@ -553,23 +694,76 @@ class MainActivity : Activity() {
 
     private fun openFolder(name: String) {
         val members = folders()[name].orEmpty().mapNotNull { id -> apps.find { it.id == id } }
-        val open = members.map { a -> a.name to { launch(a, root) } }
-        choose(name, open + listOf<Pair<String, () -> Unit>>(
-            "Take an app out" to { choose("Take out", members.map { a -> a.name to { assign(a.id, null) } }) },
-            "Rename folder" to { askName("New name") { new ->
+        val dialog = Dialog(this)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = panelBg()
+            setPadding(dp(20), dp(18), dp(20), dp(14))
+        }
+        panel.addView(TextView(this).apply {
+            text = name; textSize = 20f; setTypeface(typeface, Typeface.BOLD)
+            setTextColor(fg()); gravity = Gravity.CENTER
+            setPadding(0, 0, 0, dp(10))
+        })
+        if (members.isEmpty()) {
+            panel.addView(TextView(this).apply {
+                text = "No apps in this folder"; setTextColor(fg()); gravity = Gravity.CENTER
+                setPadding(0, dp(12), 0, dp(12))
+            })
+        } else {
+            val rows = (members.size + 3) / 4
+            val folderGrid = GridView(this).apply {
+                numColumns = 4
+                adapter = object : BaseAdapter() {
+                    override fun getCount() = members.size
+                    override fun getItem(i: Int) = members[i]
+                    override fun getItemId(i: Int) = i.toLong()
+                    override fun getView(i: Int, v: View?, p: ViewGroup?): View {
+                        val app = members[i]
+                        return cell(app, false).apply {
+                            setOnClickListener { dialog.dismiss(); launch(app, it) }
+                        }
+                    }
+                }
+            }
+            panel.addView(folderGrid,
+                LinearLayout.LayoutParams(-1, minOf(dp(rows * 104), dp(420))))
+        }
+        val actions = LinearLayout(this).apply { gravity = Gravity.CENTER }
+        fun action(label: String, run: () -> Unit) = actions.addView(Button(this).apply {
+            text = label; isAllCaps = false; background = pill(); setTextColor(fg())
+            setPadding(dp(14), dp(6), dp(14), dp(6))
+            setOnClickListener { dialog.dismiss(); run() }
+        })
+        action("Rename") {
+            askName("New name") { new ->
                 val map = folders()
-                if (new in map) toast("That name is taken") else { map[new] = map.remove(name).orEmpty(); saveFolders(map) }
-            } },
-            "Delete folder" to { val map = folders(); map.remove(name); saveFolders(map) }
-        ))
+                if (new in map) toast("That name is taken")
+                else { map[new] = map.remove(name).orEmpty(); saveFolders(map) }
+            }
+        }
+        action("Take out") {
+            if (members.isEmpty()) toast("Folder is empty")
+            else choose("Take out", members.map { a -> a.name to { assign(a.id, null) } })
+        }
+        action("Delete") { val map = folders(); map.remove(name); saveFolders(map) }
+        panel.addView(actions)
+        dialog.setContentView(panel)
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        if (!noAnim()) dialog.window?.setWindowAnimations(android.R.style.Animation_Dialog)
+        dialog.show()
+        val widthDp = (resources.displayMetrics.widthPixels / resources.displayMetrics.density).toInt()
+        dialog.window?.setLayout(dp(minOf(520, (widthDp * 0.85f).toInt())),
+            ViewGroup.LayoutParams.WRAP_CONTENT)
     }
 
     private fun iconFor(id: String): Drawable? {
-        if (id.startsWith("contact:") || id.startsWith("setting:")) return glass()
+        if (id.startsWith("contact:") || id.startsWith("setting:")) return glass(14)
         if (!id.startsWith("folder:")) return icons[id]
         val parts = folders()[id.removePrefix("folder:")].orEmpty()
             .mapNotNull { icons[it]?.constantState?.newDrawable() }.take(4)
-        val layers = LayerDrawable((listOf<Drawable>(glass()) + parts).toTypedArray())
+        val layers = LayerDrawable((listOf<Drawable>(glass(14)) + parts).toTypedArray())
         val size = dp(iconSize())
         val pad = size / 10
         val half = size / 2
@@ -586,20 +780,27 @@ class MainActivity : Activity() {
 
     private fun applySettings() {
         val c = if (light()) 255 else 0
-        root.setBackgroundColor(Color.argb(prefs.getInt("dim", 50), c, c, c))
+        root.setBackgroundColor(Color.argb(prefs.getInt("dim", 24), c, c, c))
         grid.columnWidth = dp(iconSize() + 52)
         val cols = prefs.getInt("cols", 0).coerceIn(0, 12)
         grid.numColumns = if (cols > 0) cols else GridView.AUTO_FIT
         // Refresh glass surfaces and text colors live (theme/glass/perf changes).
-        search.background = glass()
-        dock.background = glass()
-        controlsBtn.background = glass()
-        doneBtn.background = glass()
-        clock.setTextColor(fg())
+        search.background = pill()
+        dock.background = glass(32)
+        dateWidget.background = glass()
+        controlsBtn.background = pill()
+        doneBtn.background = pill()
+        searchPill.background = pill()
+        cancelBtn.background = pill()
+        dateLine.setTextColor(fg())
+        timeLine.setTextColor(fg())
         dots.setTextColor(fg())
         search.setTextColor(fg())
         controlsBtn.setTextColor(fg())
         doneBtn.setTextColor(fg())
+        searchPill.setTextColor(fg())
+        cancelBtn.setTextColor(fg())
+        updateDate()
         root.removeView(dockBox)
         root.addView(dockBox, if (prefs.getBoolean("dockTop", false)) 1 else root.childCount, LinearLayout.LayoutParams(-2, -2))
         render()
@@ -614,7 +815,7 @@ class MainActivity : Activity() {
             "Large icons" to { setting("icon", 76) },
             "Show or hide labels" to { prefs.edit().putBoolean("labels", !prefs.getBoolean("labels", true)).apply(); render() },
             "No wallpaper dimming" to { setting("dim", 0) },
-            "Light dimming" to { setting("dim", 50) },
+            "Light dimming" to { setting("dim", 24) },
             "Strong dimming" to { setting("dim", 128) },
             "Theme: automatic" to { theme(0) },
             "Theme: light" to { theme(1) },
@@ -671,7 +872,7 @@ class MainActivity : Activity() {
     }
 
     private fun resetAll() {
-        AlertDialog.Builder(this)
+        val dialog = dialogBuilder()
             .setTitle("Reset all launcher settings?")
             .setMessage("Layout, dock, folders, widgets and every setting go back to defaults.")
             .setPositiveButton("Reset") { _, _ ->
@@ -682,7 +883,11 @@ class MainActivity : Activity() {
                 recreate()
             }
             .setNegativeButton("Cancel", null)
-            .show()
+            .create()
+        dialog.window?.setBackgroundDrawable(panelBg())
+        dialog.show()
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.isAllCaps = false
+        dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.isAllCaps = false
     }
 
     private fun addWidget() {
@@ -780,7 +985,7 @@ class MainActivity : Activity() {
         val numbers = listOf("icon", "dim", "theme", "accent", "dockIcon",
             "cols", "glass", "anim", "trans", "perf")
         val flags = listOf("labels", "dockTop", "dockLabels", "still",
-            "contacts", "dockMag", "dockRecent", "dots")
+            "contacts", "dockMag", "dockRecent", "dots", "seeded")
         try {
             if (export) {
                 val json = JSONObject()
@@ -831,7 +1036,7 @@ class MainActivity : Activity() {
             "Recent searches" to {
                 val past = read("searches")
                 if (past.isEmpty()) toast("No recent searches")
-                else choose("Recent searches", past.map { q -> q to { search.setText(q) } } +
+                else choose("Recent searches", past.map { q -> q to { showSearch(); search.setText(q) } } +
                     listOf<Pair<String, () -> Unit>>("Clear search history" to { save("searches", emptyList()) }))
             }
         ) + groups.toSortedMap().map { (name, list) -> "$name (${list.size})" to show(name, list) })
@@ -866,7 +1071,7 @@ class MainActivity : Activity() {
         }
         fun label(t: String) = panel.addView(TextView(this).apply { text = t; setTextColor(Color.WHITE) })
         fun button(t: String, action: () -> Unit) = panel.addView(Button(this).apply {
-            text = t; setOnClickListener { dialog.dismiss(); action() }
+            text = t; isAllCaps = false; setOnClickListener { dialog.dismiss(); action() }
         })
         val audio = getSystemService(AUDIO_SERVICE) as AudioManager
         label("Media volume")
