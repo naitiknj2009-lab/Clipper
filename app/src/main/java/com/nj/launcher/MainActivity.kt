@@ -13,6 +13,7 @@ import android.graphics.Color
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.LinearGradient
+import android.graphics.RadialGradient
 import android.graphics.Shader
 import android.graphics.Paint
 import android.graphics.Path
@@ -118,15 +119,108 @@ class MainActivity : Activity() {
         return night != android.content.res.Configuration.UI_MODE_NIGHT_YES
     }
 
-    // Background: 0 = built-in teal/blue gradient (default), 1 = system wallpaper.
-    private fun bg() = prefs.getInt("bg", 0).coerceIn(0, 1)
+    // Background presets ("bg"): 0 Teal (default), 1 system wallpaper,
+    // 2 Aurora, 3 Sunset, 4 Nebula, 5 Graphite, 6 Pastel. Presets are
+    // original generated gradients (no copied artwork), drawn once into a
+    // bitmap: a diagonal base plus large soft radial glow blobs, like iOS
+    // abstract wallpapers.
+    private fun bg() = prefs.getInt("bg", 0).coerceIn(0, 6)
 
-    private fun fg() = if (bg() == 0 || !light()) Color.WHITE else Color.BLACK
+    private fun onGradient() = bg() != 1
 
-    private fun gradientBg() = GradientDrawable(
-        GradientDrawable.Orientation.TL_BR,
-        intArrayOf(0xFF1B7F8E.toInt(), 0xFF1D4E9E.toInt(), 0xFF123A7A.toInt())
-    )
+    private fun pastel() = bg() == 6
+
+    // Pastel is a light wallpaper, so text goes dark on it; the other
+    // presets are dark, so text stays white regardless of theme.
+    private fun fg() = when {
+        pastel() -> 0xFF1C1C1E.toInt()
+        onGradient() || !light() -> Color.WHITE
+        else -> Color.BLACK
+    }
+
+    private var cachedWallpaper: Pair<Int, Bitmap>? = null
+
+    // Base gradient stops and glow blobs (x, y, radius as fractions of
+    // width/height/max-dimension, then an ARGB colour) per preset.
+    private fun wallpaperPalette(preset: Int): Pair<IntArray, List<Pair<FloatArray, Int>>> =
+        when (preset) {
+            2 -> intArrayOf(0xFF06281F.toInt(), 0xFF0B4F3A.toInt(), 0xFF123B6D.toInt()) to listOf(
+                floatArrayOf(0.18f, 0.16f, 0.55f) to 0x663DFFA8,
+                floatArrayOf(0.85f, 0.30f, 0.50f) to 0x4D2EE6C8,
+                floatArrayOf(0.55f, 0.85f, 0.60f) to 0x402E7BE6,
+                floatArrayOf(0.08f, 0.78f, 0.42f) to 0x337CFFB2)
+            3 -> intArrayOf(0xFF2B1055.toInt(), 0xFF93386B.toInt(), 0xFFE86A4A.toInt()) to listOf(
+                floatArrayOf(0.82f, 0.14f, 0.55f) to 0x66FF9A5C,
+                floatArrayOf(0.15f, 0.38f, 0.50f) to 0x4DFF5C8A,
+                floatArrayOf(0.60f, 0.88f, 0.58f) to 0x59FFC46B,
+                floatArrayOf(0.92f, 0.72f, 0.40f) to 0x40B45CFF)
+            4 -> intArrayOf(0xFF0B0620.toInt(), 0xFF2A1458.toInt(), 0xFF4A1E7A.toInt()) to listOf(
+                floatArrayOf(0.20f, 0.18f, 0.55f) to 0x598A5CFF,
+                floatArrayOf(0.85f, 0.35f, 0.50f) to 0x4DFF5CE1,
+                floatArrayOf(0.50f, 0.88f, 0.60f) to 0x403D7BFF,
+                floatArrayOf(0.70f, 0.08f, 0.38f) to 0x335CC8FF)
+            5 -> intArrayOf(0xFF0A0A0C.toInt(), 0xFF1C1C22.toInt(), 0xFF2E2E38.toInt()) to listOf(
+                floatArrayOf(0.18f, 0.15f, 0.55f) to 0x335C7BFF,
+                floatArrayOf(0.85f, 0.32f, 0.50f) to 0x2E9AA3B5,
+                floatArrayOf(0.55f, 0.88f, 0.58f) to 0x264A5C8A,
+                floatArrayOf(0.08f, 0.80f, 0.40f) to 0x1FFFFFFF)
+            6 -> intArrayOf(0xFFCFE8F5.toInt(), 0xFFE8DFF5.toInt(), 0xFFFBE3EC.toInt()) to listOf(
+                floatArrayOf(0.16f, 0.14f, 0.55f) to 0x80FFFFFF.toInt(),
+                floatArrayOf(0.86f, 0.28f, 0.52f) to 0x66FFC7DD,
+                floatArrayOf(0.52f, 0.88f, 0.60f) to 0x59B7D9FF,
+                floatArrayOf(0.08f, 0.76f, 0.42f) to 0x4DD9C7FF)
+            else -> intArrayOf(0xFF1B7F8E.toInt(), 0xFF1D4E9E.toInt(), 0xFF123A7A.toInt()) to listOf(
+                floatArrayOf(0.16f, 0.14f, 0.55f) to 0x5938E0D4,
+                floatArrayOf(0.86f, 0.30f, 0.50f) to 0x405C9BFF,
+                floatArrayOf(0.55f, 0.88f, 0.60f) to 0x402E5CE6,
+                floatArrayOf(0.08f, 0.78f, 0.42f) to 0x337CFFD4)
+        }
+
+    private fun wallpaperBitmap(preset: Int, w: Int, h: Int): Bitmap {
+        val (base, blobs) = wallpaperPalette(preset)
+        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        paint.shader = LinearGradient(0f, 0f, w.toFloat(), h.toFloat(), base, null,
+            Shader.TileMode.CLAMP)
+        canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint)
+        val unit = maxOf(w, h).toFloat()
+        blobs.forEach { (pos, color) ->
+            val cx = pos[0] * w
+            val cy = pos[1] * h
+            val radius = pos[2] * unit
+            paint.shader = RadialGradient(cx, cy, radius,
+                intArrayOf(color, color and 0x00FFFFFF), null, Shader.TileMode.CLAMP)
+            canvas.drawCircle(cx, cy, radius, paint)
+        }
+        return bitmap
+    }
+
+    // Fixed-size bitmap stretched to fill; cached so applySettings() and
+    // rotation do not redraw it. Slight stretch on other aspect ratios.
+    private fun wallpaperDrawable(preset: Int): Drawable {
+        val cached = cachedWallpaper
+        val bitmap = if (cached != null && cached.first == preset) cached.second
+            else wallpaperBitmap(preset, 1600, 1000).also { cachedWallpaper = preset to it }
+        return BitmapDrawable(resources, bitmap).apply { gravity = Gravity.FILL }
+    }
+
+    // Sets the current preset as the device wallpaper too (lock screen and
+    // other launchers), generated larger than the home bitmap.
+    private fun applySystemWallpaper() {
+        val preset = bg()
+        if (preset == 1) return toast("Pick a wallpaper preset first")
+        Thread {
+            val ok = try {
+                WallpaperManager.getInstance(this)
+                    .setBitmap(wallpaperBitmap(preset, 1920, 1200))
+                true
+            } catch (e: Exception) { false }
+            runOnUiThread {
+                toast(if (ok) "System wallpaper set" else "Could not set system wallpaper")
+            }
+        }.start()
+    }
 
     private val adapter = object : BaseAdapter() {
         override fun getCount() = shown.size
@@ -156,11 +250,16 @@ class MainActivity : Activity() {
     }
 
     private fun glass(radiusDp: Int = 24) = GradientDrawable().apply {
-        val alpha = if (bg() == 0) intArrayOf(0x1F, 0x33, 0x4D)[effectiveGlass()]
-            else if (light()) intArrayOf(0x40, 0x66, 0x99)[effectiveGlass()]
-            else intArrayOf(0x1A, 0x26, 0x40)[effectiveGlass()]
+        // Pastel counts as light; the other presets use the fainter
+        // gradient alphas; system wallpaper follows the theme.
+        val alpha = when {
+            pastel() || (bg() == 1 && light()) -> intArrayOf(0x40, 0x66, 0x99)[effectiveGlass()]
+            onGradient() -> intArrayOf(0x1F, 0x33, 0x4D)[effectiveGlass()]
+            else -> intArrayOf(0x1A, 0x26, 0x40)[effectiveGlass()]
+        }
         val accent = prefs.getInt("accent", 0).coerceIn(0, 3)
-        val stroke = if (accent == 0) (if (bg() == 0) 0x66FFFFFF else if (light()) 0x66FFFFFF else 0x40FFFFFF) else accents[accent]
+        val stroke = if (accent == 0) (if (pastel()) 0x26000000
+            else if (onGradient() || light()) 0x66FFFFFF else 0x40FFFFFF) else accents[accent]
         setColor(Color.argb(alpha, 255, 255, 255)); cornerRadius = dp(radiusDp).toFloat()
         setStroke(dp(1), stroke)
     }
@@ -169,9 +268,9 @@ class MainActivity : Activity() {
 
     // Extra-translucent dock, like the iPadOS 26 reference.
     private fun dockBg() = GradientDrawable().apply {
-        setColor(Color.argb(if (bg() == 0) 0x33 else 0x40, 255, 255, 255))
+        setColor(Color.argb(if (onGradient() && !pastel()) 0x33 else 0x40, 255, 255, 255))
         cornerRadius = dp(36).toFloat()
-        setStroke(dp(1), 0x80FFFFFF.toInt())
+        setStroke(dp(1), if (pastel()) 0x40000000 else 0x80FFFFFF.toInt())
     }
 
     // Opaque glass panel for dialogs/popovers (readable over any wallpaper).
@@ -422,7 +521,7 @@ class MainActivity : Activity() {
         }
         if (style == 0) {
             canvas.drawPath(path, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = if (light()) Color.WHITE else 0xFF2C2C2E.toInt()
+                color = if (pastel() || light()) Color.WHITE else 0xFF2C2C2E.toInt()
             })
         } else {
             val backing = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -612,7 +711,7 @@ class MainActivity : Activity() {
         if (prefs.getBoolean(if (inDock) "dockLabels" else "labels", !inDock)) addView(TextView(context).apply {
             text = app.name; setSingleLine(); gravity = Gravity.CENTER; textSize = 12f
             ellipsize = android.text.TextUtils.TruncateAt.END
-            setTextColor(fg()); setShadowLayer(6f, 0f, 1.5f, if (bg() == 0 || !light()) Color.BLACK else Color.WHITE)
+            setTextColor(fg()); setShadowLayer(6f, 0f, 1.5f, if (fg() == Color.WHITE) Color.BLACK else Color.WHITE)
         })
         setOnClickListener { if (editing && !inDock) menu(app) else launch(app, it) }
         setOnLongClickListener { it.startDragAndDrop(null, View.DragShadowBuilder(it), app.id, 0) }
@@ -901,8 +1000,8 @@ class MainActivity : Activity() {
     private fun iconSize() = prefs.getInt("icon", 64)
 
     private fun applySettings() {
-        if (bg() == 0) {
-            root.background = gradientBg()
+        if (onGradient()) {
+            root.background = wallpaperDrawable(bg())
         } else {
             val c = if (light()) 255 else 0
             root.setBackgroundColor(Color.argb(prefs.getInt("dim", 24), c, c, c))
@@ -975,8 +1074,14 @@ class MainActivity : Activity() {
             "Glass: low" to { setting("glass", 0) },
             "Glass: medium" to { setting("glass", 1) },
             "Glass: high" to { setting("glass", 2) },
-            "Background: gradient" to { setting("bg", 0) },
-            "Background: wallpaper" to { setting("bg", 1) },
+            "Wallpaper: Teal" to { setting("bg", 0) },
+            "Wallpaper: Aurora" to { setting("bg", 2) },
+            "Wallpaper: Sunset" to { setting("bg", 3) },
+            "Wallpaper: Nebula" to { setting("bg", 4) },
+            "Wallpaper: Graphite" to { setting("bg", 5) },
+            "Wallpaper: Pastel" to { setting("bg", 6) },
+            "Wallpaper: System wallpaper" to { setting("bg", 1) },
+            "Apply as system wallpaper" to { applySystemWallpaper() },
             "Icons: color" to { iconStyle(0) },
             "Icons: glass" to { iconStyle(1) },
             "Icons: clear" to { iconStyle(2) },
