@@ -1,33 +1,39 @@
-# NJ Launcher 1.1.0
+# NJ Launcher 1.2.0
 
 A lightweight, glass-style Android tablet launcher. Single Kotlin file, no
 libraries beyond the Kotlin standard library, no internet permission, no
 account, no ads or trackers. Built for the Lenovo Tab M10 (Android 10,
 API 29, ARM64, 3 GB RAM), portrait and landscape.
 
-**Status: 1.1.0 is not yet compiled or tested.** 1.0.0 compiled on GitHub
+**Status: 1.2.0 is not yet compiled or tested.** 1.1.0 compiled on GitHub
 Actions and passed a virtual-device (Android 10 emulator) UI test with no
-crashes and no issues found. 1.1.0 is a visual overhaul of that code; it has
-only been written and carefully re-read so far. The first real check is the
-GitHub Actions build below, then the emulator UI test, then the tablet.
-Nothing here is claimed working until CI compiles it and it is tried on the
-device.
+crashes and no issues found (a home-layout bug was caught from the test
+screenshot and fixed before that pass). 1.2.0 is a visual overhaul of that
+code; it has only been written and carefully re-read so far. The first
+real check is the GitHub Actions build below, then the emulator UI test,
+then the tablet. Nothing here is claimed working until CI compiles it and
+it is tried on the device.
 
-## What's new in 1.1.0 (visual, iPadOS-style)
+## What's new in 1.2.0 (Liquid Glass look)
 
-- No more big centered clock or full-width search bar: a glass **date/time
-  widget** sits top-left, a small **Controls** pill top-right.
-- A small centered **Search pill** above the dock (like iPadOS) opens the
-  search field with the keyboard; Back or Cancel closes it.
-- **Squircle icons:** every app icon is rendered into a uniform
-  rounded-square tile, so round/transparent Android icons line up like iOS.
-- The dock is **seeded on first run** (browser, camera, gallery/photos,
-  files, settings when present) instead of starting as an empty pill;
-  emptying it later never reseeds. An empty dock shows "Drag apps here".
-- Folders open as a **glass popover grid** with Rename / Take out / Delete,
-  menus are glass panels, buttons are no longer uppercase, labels are
-  smaller, glass is more translucent, and default wallpaper dimming is
-  lighter.
+Matched to the iPadOS 26 reference look, with original artwork only:
+
+- **Built-in teal-to-blue gradient background** by default (Settings >
+  Background: gradient / wallpaper to switch back to your wallpaper).
+  Text turns white on the gradient, and the gradient runs under a
+  translucent status bar.
+- **Glass icons by default:** translucent squircle tiles with a partly
+  desaturated icon and a white highlight edge, like clear iPadOS icons.
+  Settings > Icons: color (solid tiles) / glass / clear (fully
+  desaturated). Changing style reloads the icon cache.
+- **Three glass widget cards** across the top: an analog clock (drawn by
+  hand, tap opens your Clock app), a date card (weekday, big day number,
+  month; tap opens Calendar), and a battery card (percentage and charging
+  state; tap opens battery settings). Long-press any card for edit mode.
+- The **Controls** pill is now a small glass "•••" circle button, the
+  dock is more translucent with a brighter edge, the Search pill is
+  smaller with a magnifier glyph, icons are a little larger by default,
+  and grid spacing is airier.
 
 ## Build
 
@@ -50,13 +56,13 @@ persist across restarts (SharedPreferences, local only).
 
 ## Included
 
-- **Home screen:** glass date/time widget, installed-app detection,
+- **Home screen:** glass clock/date/battery widget cards, installed-app detection,
   squircle icon tiles, launching with a scale-up animation, swipeable
   pages with page indicators (can be turned off), drag to reorder,
   long-press-and-release menu, folders (create, rename, delete, take apps
   out, 4-icon glass preview, glass popover grid when opened), hide apps,
   saved layout.
-- **Edit mode:** long-press the date widget or the page dots, or use
+- **Edit mode:** long-press a widget card or the page dots, or use
   More/Settings/Controls > Edit home screen. Icons jiggle (unless reduced
   motion or battery mode), tapping an icon opens its menu instead of
   launching, and a **Done** pill (top-right) exits. The app menu also has
@@ -128,10 +134,11 @@ settings (brightness/rotation, only after you grant it), and read-contacts
    none, and each animation speed); rotate portrait/landscape.
 3. Reorder by dragging; dock and undock apps; create/rename/delete a
    folder; hide an app, then unhide just that one (More > Hidden apps).
-4. Edit mode: long-press the date widget — icons jiggle, tap opens the
+4. Edit mode: long-press the date card — icons jiggle, tap opens the
    menu, Done pill exits. Move an app to the next/previous page from its menu.
-5. Grid columns 4–8 and back to automatic; glass low/medium/high (date
-   widget, dock and pills should update immediately); page indicators
+5. Grid columns 4–8 and back to automatic; glass low/medium/high (widget
+   cards, dock and pills should update immediately); Background gradient/
+   wallpaper; Icons color/glass/clear (icons reload); page indicators
    off/on. Check the dock was seeded on first run and icons are uniform
    squircle tiles; open a folder and check the glass popover grid.
 6. Dock magnification on/off; recent apps in dock on (open a few apps
